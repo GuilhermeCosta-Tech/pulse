@@ -1,0 +1,42 @@
+spring:
+  application:
+    name: pulse
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${PULSE_DB_URL:jdbc:postgresql://localhost:5432/pulse}
+    username: ${PULSE_DB_USER:pulse}
+    password: ${PULSE_DB_PASSWORD:pulse}
+  mvc:
+    problemdetails:
+      enabled: true
+  modulith:
+    events:
+      # Schema is managed by Flyway (V1__event_publication.sql).
+      jdbc:
+        schema-initialization:
+          enabled: false
+      # Re-submit publications left incomplete by a crash or failed listener.
+      republish-outstanding-events-on-restart: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,modulith
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+pulse:
+  probing:
+    enabled: true
+    tick: 1s
+    batch-size: 100
+    max-in-flight: 500
+    # Block probes to loopback, private, link-local (e.g. cloud metadata) and other
+    # internal addresses. Only enable for local development and tests.
+    allow-private-targets: false
+    user-agent: "Pulse/0.1 (+https://github.com/GuilhermeCosta-Tech/pulse)"
