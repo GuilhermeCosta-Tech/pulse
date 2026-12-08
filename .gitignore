@@ -1,0 +1,29 @@
+# Build
+target/
+build/
+!.mvn/wrapper/maven-wrapper.jar
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.DS_Store
+
+# Secrets and local config — never commit
+.env
+.env.*
+*.pem
+*.key
+kubeconfig
+*.kubeconfig
+secrets/
+!deploy/**/sealed-*.yaml
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+.terraform.lock.hcl.bak
+crash.log
