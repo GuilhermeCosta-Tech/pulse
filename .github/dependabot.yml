@@ -1,0 +1,21 @@
+# Weekly dependency updates, grouped to keep PR noise low.
+# Note: the base image digest in app/pom.xml (image.base) is not tracked by Dependabot;
+# refresh it monthly (see docs/adr/0007-container-image.md).
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: /app
+    schedule:
+      interval: weekly
+    groups:
+      maven:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
