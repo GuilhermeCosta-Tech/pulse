@@ -51,6 +51,11 @@ pulse:
       initial-backoff: 5s
       max-backoff: 10m
       lease: 1m
+  statuspage:
+    title: Pulse status
+    slo-target: 0.999
+    history-days: 30
+    cache-ttl: 15s
   probing:
     enabled: true
     tick: 1s
