@@ -24,12 +24,15 @@ Pulse is a **modular monolith**. Modules live in separate top-level packages und
 | Module | Owns | Publishes | Consumes |
 |---|---|---|---|
 | `monitors` | `monitor` | `MonitorUpserted`, `MonitorDeleted` | — |
-| `probing` | `probe_target` (read model + schedule), `check_result` | `ProbeFailed`, `ProbeRecovered` *(M2)* | `MonitorUpserted`, `MonitorDeleted` |
-| `incidents` | `incident` | `IncidentOpened`, `IncidentResolved` | `ProbeFailed`, `ProbeRecovered` |
-| `notifications` | delivery attempts | — | `IncidentOpened`, `IncidentResolved` |
-| `statuspage` | read models / queries | — | reads via module APIs |
+| `probing` | `probe_target` (read model, schedule, health state), `check_result` | `ProbeFailed` (every failure), `ProbeRecovered` (DOWN → UP only) | `MonitorUpserted`, `MonitorDeleted` |
+| `incidents` | `incident`, `incident_monitor_state` | `IncidentOpened`, `IncidentResolved` | `ProbeFailed`, `ProbeRecovered`, `MonitorDeleted` |
+| `notifications` | `notification_delivery` | — | `IncidentOpened`, `IncidentResolved` |
+| `statuspage` *(M3)* | read models / queries | — | reads via module APIs |
 
-Events are persisted in the Spring Modulith event publication registry within the same transaction as the state change. This acts as a **transactional outbox**: if the app crashes after commit, incomplete publications are retried on restart.
+Events are persisted in the Spring Modulith event publication registry within the same transaction as the state change. This acts as a **transactional outbox**:
+- after a crash, incomplete publications are resubmitted on restart;
+- if a listener fails, a scheduled job (`FailedEventResubmitter`) resubmits the failed publication;
+- completed publications are deleted, so the table only holds in-flight work.
 
 Delivery is therefore *at-least-once*, so consumers are idempotent. For example, `MonitorUpserted` and `MonitorDeleted` carry the monitor's aggregate `version`, and `probing` applies an event only if its version is newer than what it already has. Redelivered or reordered events are no-ops, and deletes leave a tombstone so a late upsert cannot resurrect a monitor.
 
@@ -62,33 +65,41 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-  participant S as Scheduler
   participant P as probing
-  participant T as Target endpoint
   participant I as incidents
   participant N as notifications
+  participant D as notification_delivery
   participant C as Telegram
 
-  S->>P: tick (due monitors)
-  P->>T: HTTP request (virtual thread, timeout)
-  T-->>P: 500 / timeout
-  P->>P: store check_result
-  P-->>I: ProbeFailed (persisted event)
-  I->>I: consecutive failures >= threshold?
-  I-->>N: IncidentOpened (persisted event)
-  N->>C: send alert (idempotency key = incident id + transition)
-  C-->>N: 200 OK
-  N->>N: mark publication complete
+  P->>P: probe fails (3rd in a row)
+  P-->>I: ProbeFailed(consecutive=3, failingSince) via outbox
+  I->>I: lock monitor row, reject if not newer than last observation
+  I->>I: insert incident (unique: one open per monitor)
+  I-->>N: IncidentOpened via outbox
+  N->>D: claim delivery (PENDING & due → SENDING, lease)
+  N->>C: sendMessage
+  C-->>N: 500
+  N->>D: PENDING, next attempt in 5 s (exponential backoff)
+  N--xN: throw → publication FAILED
+  Note over N: FailedEventResubmitter re-dispatches later
+  N->>D: claim again (backoff elapsed)
+  N->>C: sendMessage
+  C-->>N: 200
+  N->>D: SENT (never sent again, even if redelivered)
 ```
+
+Details and residual risks are in [ADR-0005](adr/0005-reliable-incident-alerting.md).
 
 ## Data model
 
 | Table | Owner | Notes |
 |---|---|---|
 | `monitor` | monitors | URL, method, expected status, interval, timeout, enabled; optimistic locking via `version` |
-| `probe_target` | probing | Event-fed copy of monitors + `next_probe_at`; tombstones for deleted monitors |
+| `probe_target` | probing | Event-fed copy of monitors + `next_probe_at` + health state (consecutive failures, failing since); tombstones for deleted monitors |
 | `check_result` | probing | One row per probe. *Planned:* daily partitions + 30-day retention once load tests justify it (M7) |
-| `incident` | incidents | *(M2)* `OPEN` → `RESOLVED`; at most one open incident per monitor |
+| `incident` | incidents | `OPEN` → `RESOLVED` (`RECOVERED` / `MONITOR_DELETED`); partial unique index = at most one open per monitor |
+| `incident_monitor_state` | incidents | Newest observation applied per monitor; discards stale events, serializes handlers |
+| `notification_delivery` | notifications | Per (incident, transition, channel): status, attempts, backoff, lease |
 | `event_publication` | platform | Spring Modulith outbox |
 
 Migrations live in `app/src/main/resources/db/migration`, one file per owning module.

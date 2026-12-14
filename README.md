@@ -11,7 +11,7 @@ Pulse probes HTTP endpoints on a schedule, tracks uptime, p95 latency and SLO er
 This is a portfolio project focused on *engineering decisions*, not feature count:
 
 - **Modular monolith** with enforced module boundaries (Spring Modulith) instead of premature microservices.
-- **Reliable side effects** through a transactional outbox, retries with backoff, and idempotency keys.
+- **Reliable side effects** through a transactional outbox, idempotent consumers, and deduplicated notifications retried with exponential backoff.
 - **Concurrency** with Java 21 virtual threads, and work sharing across replicas via `FOR UPDATE SKIP LOCKED` instead of a global lock.
 - **Security by default**: SSRF protection for user-supplied URLs (blocks private ranges and the cloud metadata endpoint).
 - **Real infrastructure at zero cost**: k3s on Oracle Cloud Always Free, GitOps with ArgoCD, Terraform, TLS, and observability.
@@ -64,6 +64,17 @@ Or run without Compose, with a throwaway Testcontainers database: `cd app && ./m
 
 To probe services on your own machine (e.g. `http://localhost:3000`), start with `PULSE_PROBING_ALLOW_PRIVATE_TARGETS=true`. Never enable this in a deployed environment.
 
+### Telegram alerts
+
+Without configuration, alerts are written to the log. To send them to Telegram, create a bot with [@BotFather](https://t.me/BotFather), add it to a chat, and set:
+
+```bash
+export PULSE_NOTIFICATIONS_TELEGRAM_BOT_TOKEN=...   # from BotFather; keep it out of git
+export PULSE_NOTIFICATIONS_TELEGRAM_CHAT_ID=...     # the chat's numeric id
+```
+
+An incident opens after 3 consecutive failed probes (`PULSE_INCIDENTS_FAILURE_THRESHOLD`) and resolves on the first success.
+
 > ⚠️ The API has no authentication yet (planned with the admin area). Do not expose it publicly.
 
 ### API
@@ -84,6 +95,7 @@ curl -s 'localhost:8080/api/monitors/<id>/checks?limit=5'
 | `PUT` | `/api/monitors/{id}` | Full replace; requires the current `version` (`409` on concurrent modification) |
 | `DELETE` | `/api/monitors/{id}` | `204` |
 | `GET` | `/api/monitors/{id}/checks?limit=50` | Outcome `UP`/`DOWN`, failure reason, status code, latency |
+| `GET` | `/api/incidents?open=true&monitorId=&limit=50` | Newest first; status, start/open/resolve times, cause |
 
 Health and metrics: `/actuator/health`, `/actuator/metrics/pulse.probe.latency`, `/actuator/modulith`.
 
@@ -93,7 +105,12 @@ Health and metrics: `/actuator/health`, `/actuator/metrics/pulse.probe.latency`,
 cd app && ./mvnw verify   # unit + integration tests (PostgreSQL via Testcontainers, HTTP stubs via WireMock)
 ```
 
-Highlights: module boundary verification, concurrent claimers never receive the same target, stale/reordered events are ignored, and timeouts, 5xx, refused connections and blocked targets are classified correctly.
+Highlights:
+- **Module boundaries:** verified by a test.
+- **Probe claiming:** concurrent claimers never receive the same target.
+- **Event handling:** stale or reordered events are ignored, and 8 concurrent handlers open exactly one incident.
+- **Notifications:** 4 concurrent workers send exactly one alert. Alerts are retried with backoff, honour `retry_after`, and are abandoned on permanent errors. The bot token never appears in error messages.
+- **End-to-end flow:** a failing monitor pages once even when Telegram fails the first call, and its recovery is announced.
 
 ## Tech stack
 
@@ -110,7 +127,7 @@ Highlights: module boundary verification, concurrent claimers never receive the 
 
 - [x] **M0** – Repository, guardrails, architecture docs
 - [x] **M1** – Monitors CRUD + scheduled probing
-- [ ] **M2** – Incidents + notifications (outbox, retries, idempotency)
+- [x] **M2** – Incidents + notifications (outbox, retries, idempotency)
 - [ ] **M3** – Public status page (uptime, p95, error budget)
 - [ ] **M4** – Container image + CI
 - [ ] **M5** – Kubernetes (k3d locally, then OCI via Terraform + ArgoCD)
