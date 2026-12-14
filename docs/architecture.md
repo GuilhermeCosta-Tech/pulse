@@ -117,6 +117,19 @@ Only monitor names are public; URLs never appear. The page has no third-party or
 
 Migrations live in `app/src/main/resources/db/migration`, one file per owning module.
 
+## Delivery pipeline
+
+```mermaid
+flowchart LR
+  PR[Pull request] --> V[verify: unit + integration tests]
+  V --> I[image: Jib build → smoke test → Trivy]
+  I -->|merge to main| P[publish: multi-arch push to GHCR]
+  P --> S[cosign keyless sign + SBOM attestation]
+  S -.M5.-> A[ArgoCD deploys by immutable tag]
+```
+
+See [ADR-0007](adr/0007-container-image.md).
+
 ## Deployment
 
 A single-node k3s cluster on an Oracle Cloud Always Free ARM VM (4 OCPU / 24 GB), provisioned with Terraform. Platform add-ons (cert-manager, CloudNativePG, Sealed Secrets, Grafana Alloy) and the app itself are reconciled by ArgoCD from the `deploy/` directory.

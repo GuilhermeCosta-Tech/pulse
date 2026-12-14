@@ -12,6 +12,13 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  IMAGE: ghcr.io/guilhermecosta-tech/pulse
+  # Trivy runs from its official image pinned by digest (not the GitHub Action, whose tags were
+  # once hijacked in a supply-chain attack).
+  TRIVY: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+
+# Third-party actions are pinned to full commit SHAs; the comment shows the release.
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -20,9 +27,9 @@ jobs:
       run:
         working-directory: app
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "21"
@@ -33,10 +40,95 @@ jobs:
 
       - name: Upload test reports
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-reports
           path: |
             app/target/surefire-reports/
             app/target/failsafe-reports/
           retention-days: 7
+
+  # Every PR builds the real (distroless) image and proves it runs and has no fixable
+  # HIGH/CRITICAL vulnerabilities before anything is published.
+  image:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Build image tarball (linux/amd64, for testing)
+        working-directory: app
+        run: >
+          ./mvnw -B -ntp -DskipTests package jib:buildTar
+          -Djib.from.platforms=linux/amd64
+          -Djib.to.image=pulse:ci
+          -Dimage.revision="$GITHUB_SHA"
+
+      - name: Load image
+        run: docker load -i app/target/jib-image.tar
+
+      - name: Smoke test (read-only rootfs, non-root, no capabilities, graceful shutdown)
+        run: scripts/smoke-test.sh pulse:ci
+
+      - name: Vulnerability scan (fail on fixable HIGH/CRITICAL)
+        run: >
+          docker run --rm
+          -v "$PWD/app/target:/work:ro"
+          -v trivy-cache:/root/.cache
+          "$TRIVY" image --input /work/jib-image.tar
+          --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress
+
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write # push to GHCR
+      id-token: write # keyless signing with Sigstore (GitHub OIDC identity, no stored keys)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      # Jib reads the credentials from the Docker config, so the token never appears in a command line.
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push multi-arch image (linux/arm64 + linux/amd64) and SBOM
+        working-directory: app
+        run: >
+          ./mvnw -B -ntp -DskipTests package jib:build cyclonedx:makeAggregateBom
+          -Djib.to.image="$IMAGE:sha-${GITHUB_SHA::7}"
+          -Djib.to.tags=main
+          -Dimage.revision="$GITHUB_SHA"
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign image and attest SBOM
+        run: |
+          digest="$(cat app/target/jib-image.digest)"
+          cosign sign --yes "$IMAGE@$digest"
+          cosign attest --yes --type cyclonedx --predicate app/target/bom.json "$IMAGE@$digest"
+          {
+            echo "### Published image"
+            echo
+            echo "\`$IMAGE@$digest\`"
+            echo
+            echo "Tags: \`sha-${GITHUB_SHA::7}\`, \`main\` · signed (keyless) · CycloneDX SBOM attested"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -15,6 +15,7 @@ This is a portfolio project focused on *engineering decisions*, not feature coun
 - **Concurrency** with Java 21 virtual threads, and work sharing across replicas via `FOR UPDATE SKIP LOCKED` instead of a global lock.
 - **Security by default**: SSRF protection for user-supplied URLs (blocks private ranges and the cloud metadata endpoint), and a public page with a strict CSP that never exposes monitored URLs.
 - **Read models that scale with data, not traffic**: hourly rollups for long-window availability and a cached status snapshot.
+- **A secure supply chain**: reproducible multi-arch images, smoke-tested under production constraints, scanned, signed keyless and shipped with an SBOM.
 - **Real infrastructure at zero cost**: k3s on Oracle Cloud Always Free, GitOps with ArgoCD, Terraform, TLS, and observability.
 
 Each significant choice is recorded as an [Architecture Decision Record](docs/adr/).
@@ -103,6 +104,24 @@ curl -s 'localhost:8080/api/monitors/<id>/checks?limit=5'
 
 Health and metrics: `/actuator/health`, `/actuator/metrics/pulse.probe.latency`, `/actuator/modulith`.
 
+### Container image
+
+The image is built with [Jib](https://github.com/GoogleContainerTools/jib), with no Dockerfile. It uses a distroless Java 21 base, runs as a non-root user, and is multi-arch (arm64 + amd64).
+
+```bash
+cd app
+./mvnw -DskipTests package jib:dockerBuild -Djib.from.platforms=linux/arm64 -Djib.to.image=pulse:local
+../scripts/smoke-test.sh pulse:local   # read-only rootfs, no capabilities, 512 MiB, graceful SIGTERM
+```
+
+Every merge to `main` publishes `ghcr.io/guilhermecosta-tech/pulse:sha-<commit>` to GHCR. Each image is signed with cosign (keyless) and carries a CycloneDX SBOM attestation. To verify the signature:
+
+```bash
+cosign verify ghcr.io/guilhermecosta-tech/pulse:main \
+  --certificate-identity-regexp '^https://github.com/GuilhermeCosta-Tech/pulse/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
 ### Tests
 
 ```bash
@@ -124,7 +143,7 @@ Highlights:
 | Language / framework | Java 21, Spring Boot 4, Spring Modulith |
 | Persistence | PostgreSQL, Flyway |
 | Testing | JUnit 5, Testcontainers, WireMock, ArchUnit |
-| Delivery | GitHub Actions, Jib (arm64), GHCR, ArgoCD |
+| Delivery | GitHub Actions, Jib (multi-arch, distroless), GHCR, cosign + CycloneDX SBOM, Trivy, ArgoCD |
 | Infrastructure | Terraform (OCI), k3s, Traefik, cert-manager, CloudNativePG, Sealed Secrets |
 | Observability | Micrometer, OpenTelemetry, Grafana Alloy, Grafana Cloud |
 
@@ -134,7 +153,7 @@ Highlights:
 - [x] **M1** – Monitors CRUD + scheduled probing
 - [x] **M2** – Incidents + notifications (outbox, retries, idempotency)
 - [x] **M3** – Public status page (uptime, p95, error budget)
-- [ ] **M4** – Container image + CI
+- [x] **M4** – Container image + CI
 - [ ] **M5** – Kubernetes (k3d locally, then OCI via Terraform + ArgoCD)
 - [ ] **M6** – Observability + polish
 - [ ] **M7** – Load testing, tested failure modes, zero-downtime migrations, multi-tenancy, self-SLOs

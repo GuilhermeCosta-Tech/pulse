@@ -85,10 +85,14 @@ class ProbeScheduler {
 		}
 	}
 
+	/**
+	 * Lets in-flight probes finish (each is bounded by its timeout, max 30 s, usually far less) but
+	 * stays within the orchestrator's grace period; unfinished probes are simply retried next interval.
+	 */
 	@PreDestroy
 	void shutdown() throws InterruptedException {
 		executor.shutdown();
-		if (!executor.awaitTermination(30, TimeUnit.SECONDS)) {
+		if (!executor.awaitTermination(15, TimeUnit.SECONDS)) {
 			executor.shutdownNow();
 		}
 	}
