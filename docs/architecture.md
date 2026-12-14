@@ -24,10 +24,10 @@ Pulse is a **modular monolith**. Modules live in separate top-level packages und
 | Module | Owns | Publishes | Consumes |
 |---|---|---|---|
 | `monitors` | `monitor` | `MonitorUpserted`, `MonitorDeleted` | — |
-| `probing` | `probe_target` (read model, schedule, health state), `check_result` | `ProbeFailed` (every failure), `ProbeRecovered` (DOWN → UP only) | `MonitorUpserted`, `MonitorDeleted` |
-| `incidents` | `incident`, `incident_monitor_state` | `IncidentOpened`, `IncidentResolved` | `ProbeFailed`, `ProbeRecovered`, `MonitorDeleted` |
+| `probing` | `probe_target` (read model, schedule, health state), `check_result`, `check_rollup_hourly` | `ProbeFailed` (every failure), `ProbeRecovered` (DOWN → UP only); query API `ProbingStatistics` | `MonitorUpserted`, `MonitorDeleted` |
+| `incidents` | `incident`, `incident_monitor_state` | `IncidentOpened`, `IncidentResolved`; query API `IncidentHistory` | `ProbeFailed`, `ProbeRecovered`, `MonitorDeleted` |
 | `notifications` | `notification_delivery` | — | `IncidentOpened`, `IncidentResolved` |
-| `statuspage` *(M3)* | read models / queries | — | reads via module APIs |
+| `statuspage` | nothing (cached read model) | — | `ProbingStatistics`, `IncidentHistory` |
 
 Events are persisted in the Spring Modulith event publication registry within the same transaction as the state change. This acts as a **transactional outbox**:
 - after a crash, incomplete publications are resubmitted on restart;
@@ -90,13 +90,26 @@ sequenceDiagram
 
 Details and residual risks are in [ADR-0005](adr/0005-reliable-incident-alerting.md).
 
+## Status page
+
+`GET /` (HTML) and `GET /api/status` (JSON) serve the same snapshot. It is assembled by a pure function from the `probing` and `incidents` query APIs and cached for 15 s, so database load does not depend on page traffic.
+
+| Metric | Source |
+|---|---|
+| Current status | `probe_target` health + open incidents (Outage › Degraded › Operational › Pending) |
+| 24 h / 30-day availability, daily bars, error budget | `check_rollup_hourly`, upserted in the probe transaction |
+| p95 latency (24 h) | `percentile_cont` over raw successful results (percentiles cannot be merged from rollups) |
+
+Only monitor names are public; URLs never appear. The page has no third-party or inline code, which allows a strict CSP. See [ADR-0006](adr/0006-status-page-read-model.md).
+
 ## Data model
 
 | Table | Owner | Notes |
 |---|---|---|
 | `monitor` | monitors | URL, method, expected status, interval, timeout, enabled; optimistic locking via `version` |
 | `probe_target` | probing | Event-fed copy of monitors + `next_probe_at` + health state (consecutive failures, failing since); tombstones for deleted monitors |
-| `check_result` | probing | One row per probe. *Planned:* daily partitions + 30-day retention once load tests justify it (M7) |
+| `check_result` | probing | One row per probe. *Planned:* daily partitions + retention once load tests justify it (M7) |
+| `check_rollup_hourly` | probing | Probes, successes and latency sum per monitor per UTC hour; long-window availability |
 | `incident` | incidents | `OPEN` → `RESOLVED` (`RECOVERED` / `MONITOR_DELETED`); partial unique index = at most one open per monitor |
 | `incident_monitor_state` | incidents | Newest observation applied per monitor; discards stale events, serializes handlers |
 | `notification_delivery` | notifications | Per (incident, transition, channel): status, attempts, backoff, lease |

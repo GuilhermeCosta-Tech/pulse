@@ -13,7 +13,8 @@ This is a portfolio project focused on *engineering decisions*, not feature coun
 - **Modular monolith** with enforced module boundaries (Spring Modulith) instead of premature microservices.
 - **Reliable side effects** through a transactional outbox, idempotent consumers, and deduplicated notifications retried with exponential backoff.
 - **Concurrency** with Java 21 virtual threads, and work sharing across replicas via `FOR UPDATE SKIP LOCKED` instead of a global lock.
-- **Security by default**: SSRF protection for user-supplied URLs (blocks private ranges and the cloud metadata endpoint).
+- **Security by default**: SSRF protection for user-supplied URLs (blocks private ranges and the cloud metadata endpoint), and a public page with a strict CSP that never exposes monitored URLs.
+- **Read models that scale with data, not traffic**: hourly rollups for long-window availability and a cached status snapshot.
 - **Real infrastructure at zero cost**: k3s on Oracle Cloud Always Free, GitOps with ArgoCD, Terraform, TLS, and observability.
 
 Each significant choice is recorded as an [Architecture Decision Record](docs/adr/).
@@ -60,6 +61,8 @@ docker compose up -d                 # PostgreSQL on localhost:5432
 cd app && ./mvnw spring-boot:run     # API on http://localhost:8080
 ```
 
+Open http://localhost:8080 for the status page.
+
 Or run without Compose, with a throwaway Testcontainers database: `cd app && ./mvnw spring-boot:test-run`.
 
 To probe services on your own machine (e.g. `http://localhost:3000`), start with `PULSE_PROBING_ALLOW_PRIVATE_TARGETS=true`. Never enable this in a deployed environment.
@@ -96,6 +99,7 @@ curl -s 'localhost:8080/api/monitors/<id>/checks?limit=5'
 | `DELETE` | `/api/monitors/{id}` | `204` |
 | `GET` | `/api/monitors/{id}/checks?limit=50` | Outcome `UP`/`DOWN`, failure reason, status code, latency |
 | `GET` | `/api/incidents?open=true&monitorId=&limit=50` | Newest first; status, start/open/resolve times, cause |
+| `GET` | `/` and `/api/status` | Public status page (HTML) and the same snapshot as JSON; cached 15 s; no URLs exposed |
 
 Health and metrics: `/actuator/health`, `/actuator/metrics/pulse.probe.latency`, `/actuator/modulith`.
 
@@ -111,6 +115,7 @@ Highlights:
 - **Event handling:** stale or reordered events are ignored, and 8 concurrent handlers open exactly one incident.
 - **Notifications:** 4 concurrent workers send exactly one alert. Alerts are retried with backoff, honour `retry_after`, and are abandoned on permanent errors. The bot token never appears in error messages.
 - **End-to-end flow:** a failing monitor pages once even when Telegram fails the first call, and its recovery is announced.
+- **Status page:** the status logic is a pure function with unit tests (error budget math, status precedence, day grading). The rendered page escapes markup in names, never contains monitored URLs, and is served with a strict CSP.
 
 ## Tech stack
 
@@ -128,7 +133,7 @@ Highlights:
 - [x] **M0** – Repository, guardrails, architecture docs
 - [x] **M1** – Monitors CRUD + scheduled probing
 - [x] **M2** – Incidents + notifications (outbox, retries, idempotency)
-- [ ] **M3** – Public status page (uptime, p95, error budget)
+- [x] **M3** – Public status page (uptime, p95, error budget)
 - [ ] **M4** – Container image + CI
 - [ ] **M5** – Kubernetes (k3d locally, then OCI via Terraform + ArgoCD)
 - [ ] **M6** – Observability + polish
