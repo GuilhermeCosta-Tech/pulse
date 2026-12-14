@@ -115,6 +115,20 @@ class IncidentRepository {
 			.list();
 	}
 
+	/** Open incidents plus those opened or resolved since {@code since}, most recently opened first. */
+	List<Incident> findOpenOrActiveSince(Instant since, int limit) {
+		return jdbc.sql("SELECT " + COLUMNS + """
+				 FROM incident
+				WHERE resolved_at IS NULL OR opened_at >= :since OR resolved_at >= :since
+				ORDER BY opened_at DESC
+				LIMIT :limit
+				""")
+			.param("since", utc(since))
+			.param("limit", limit)
+			.query(IncidentRepository::map)
+			.list();
+	}
+
 	private static Incident map(ResultSet rs, int row) throws SQLException {
 		var resolution = rs.getString("resolution");
 		return new Incident(rs.getObject("id", UUID.class), rs.getObject("monitor_id", UUID.class),

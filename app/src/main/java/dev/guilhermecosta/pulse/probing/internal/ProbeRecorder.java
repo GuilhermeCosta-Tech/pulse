@@ -13,18 +13,21 @@ import dev.guilhermecosta.pulse.probing.internal.ProbeResult.Outcome;
 /**
  * Records a probe result and derives health transitions from it.
  *
- * <p>Everything happens in one transaction: the result row, the updated health state and the
- * published event (stored in the outbox) commit or roll back together.
+ * <p>Everything happens in one transaction: the result row, its hourly rollup, the updated health
+ * state and the published event (stored in the outbox) commit or roll back together.
  */
 @Service
 class ProbeRecorder {
 
 	private final CheckResultRepository results;
+	private final StatisticsRepository statistics;
 	private final ProbeTargetRepository targets;
 	private final ApplicationEventPublisher events;
 
-	ProbeRecorder(CheckResultRepository results, ProbeTargetRepository targets, ApplicationEventPublisher events) {
+	ProbeRecorder(CheckResultRepository results, StatisticsRepository statistics, ProbeTargetRepository targets,
+			ApplicationEventPublisher events) {
 		this.results = results;
+		this.statistics = statistics;
 		this.targets = targets;
 		this.events = events;
 	}
@@ -32,6 +35,7 @@ class ProbeRecorder {
 	@Transactional
 	void record(UUID monitorId, ProbeResult result) {
 		results.save(monitorId, result);
+		statistics.addToRollup(monitorId, result);
 
 		var state = targets.lockHealthState(monitorId).orElse(null);
 		if (state == null || state.deleted()) {

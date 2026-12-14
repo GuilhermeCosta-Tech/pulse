@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title th:text="${status.title()}">Status</title>
+  <link rel="stylesheet" th:href="@{/css/status.css}">
+  <script th:src="@{/js/status.js}" defer></script>
+</head>
+<body>
+<main>
+  <header>
+    <h1 th:text="${status.title()}">Status</h1>
+  </header>
+
+  <div id="status-content" th:fragment="content">
+    <section class="banner" th:classappend="${status.overall().cssClass()}" aria-live="polite">
+      <span class="dot" aria-hidden="true"></span>
+      <strong th:text="${status.overall().label()}">All systems operational</strong>
+    </section>
+
+    <section class="components" th:unless="${status.components().isEmpty()}">
+      <article class="component" th:each="c : ${status.components()}">
+        <div class="component-head">
+          <h2 th:text="${c.name()}">Service</h2>
+          <span class="pill" th:classappend="${c.status().cssClass()}" th:text="${c.status().label()}">Operational</span>
+        </div>
+        <ol class="days" th:aria-label="${status.historyDays() + '-day uptime history'}">
+          <li th:each="d : ${c.days()}" th:class="${'day ' + d.level().cssClass()}" th:title="${d.tooltip()}"></li>
+        </ol>
+        <dl class="metrics">
+          <div><dt th:text="${status.historyDays() + 'd uptime'}">30d uptime</dt><dd th:text="${c.uptimeHistoryText()}">–</dd></div>
+          <div><dt>24h uptime</dt><dd th:text="${c.uptime24hText()}">–</dd></div>
+          <div><dt>p95 latency (24h)</dt><dd th:text="${c.p95Text()}">–</dd></div>
+          <div><dt>Error budget</dt><dd th:text="${c.errorBudgetText()}">–</dd></div>
+        </dl>
+      </article>
+    </section>
+
+    <section class="incidents">
+      <h2>Incidents</h2>
+      <p class="muted" th:if="${status.incidents().isEmpty()}">No incidents in the last 7 days.</p>
+      <ul th:unless="${status.incidents().isEmpty()}">
+        <li th:each="i : ${status.incidents()}" th:classappend="${i.open()} ? 'open'">
+          <strong th:text="${i.componentName()}">Service</strong>
+          <span th:text="${i.reason()}">Timeout</span>
+          <span class="muted" th:if="${i.open()}" th:text="${'ongoing for ' + i.durationText()}">ongoing</span>
+          <span class="muted" th:unless="${i.open()}" th:text="${'resolved after ' + i.durationText()}">resolved</span>
+          <time class="muted" th:datetime="${i.startedAt()}" th:text="${i.startedAtText()}">date</time>
+        </li>
+      </ul>
+    </section>
+
+    <footer class="muted">
+      <span th:text="${'Availability objective: ' + status.sloText() + '.'}">SLO</span>
+      <span>Updated <time th:datetime="${status.generatedAt()}" th:text="${status.generatedAtText()}">now</time>.</span>
+    </footer>
+  </div>
+
+  <p class="powered muted">Powered by <a href="https://github.com/GuilhermeCosta-Tech/pulse">Pulse</a></p>
+</main>
+</body>
+</html>
