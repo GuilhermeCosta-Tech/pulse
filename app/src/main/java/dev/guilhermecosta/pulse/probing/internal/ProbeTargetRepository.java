@@ -4,6 +4,8 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -30,11 +32,12 @@ class ProbeTargetRepository {
 	 */
 	boolean upsert(MonitorUpserted event, Instant now) {
 		return jdbc.sql("""
-				INSERT INTO probe_target (monitor_id, url, method, expected_status, interval_seconds,
+				INSERT INTO probe_target (monitor_id, name, url, method, expected_status, interval_seconds,
 				                          timeout_ms, enabled, deleted, version, next_probe_at)
-				VALUES (:id, :url, :method, :expectedStatus, :intervalSeconds, :timeoutMs, :enabled, FALSE,
+				VALUES (:id, :name, :url, :method, :expectedStatus, :intervalSeconds, :timeoutMs, :enabled, FALSE,
 				        :version, :now)
 				ON CONFLICT (monitor_id) DO UPDATE SET
+				    name = EXCLUDED.name,
 				    url = EXCLUDED.url,
 				    method = EXCLUDED.method,
 				    expected_status = EXCLUDED.expected_status,
@@ -46,6 +49,7 @@ class ProbeTargetRepository {
 				WHERE probe_target.version < EXCLUDED.version
 				""")
 			.param("id", event.monitorId())
+			.param("name", event.name())
 			.param("url", event.url())
 			.param("method", event.method().name())
 			.param("expectedStatus", event.expectedStatus())
@@ -104,10 +108,49 @@ class ProbeTargetRepository {
 				""")
 			.param("now", utc(now))
 			.param("limit", limit)
-			.query((rs, i) -> new ProbeTarget(rs.getObject("monitor_id", java.util.UUID.class), rs.getString("url"),
+			.query((rs, i) -> new ProbeTarget(rs.getObject("monitor_id", UUID.class), rs.getString("url"),
 					ProbeMethod.valueOf(rs.getString("method")), rs.getInt("expected_status"),
 					rs.getInt("timeout_ms")))
 			.list();
+	}
+
+	/**
+	 * Reads a target's health state and locks its row until the transaction ends, so concurrent
+	 * results for the same target are applied one at a time.
+	 */
+	Optional<HealthState> lockHealthState(UUID monitorId) {
+		return jdbc.sql("""
+				SELECT name, url, deleted, consecutive_failures, failing_since, last_checked_at
+				FROM probe_target
+				WHERE monitor_id = :id
+				FOR UPDATE
+				""")
+			.param("id", monitorId)
+			.query((rs, i) -> new HealthState(rs.getString("name"), rs.getString("url"), rs.getBoolean("deleted"),
+					rs.getInt("consecutive_failures"), instant(rs.getObject("failing_since", OffsetDateTime.class)),
+					instant(rs.getObject("last_checked_at", OffsetDateTime.class))))
+			.optional();
+	}
+
+	void updateHealthState(UUID monitorId, int consecutiveFailures, Instant failingSince, Instant lastCheckedAt) {
+		jdbc.sql("""
+				UPDATE probe_target
+				SET consecutive_failures = :failures, failing_since = :failingSince, last_checked_at = :lastCheckedAt
+				WHERE monitor_id = :id
+				""")
+			.param("id", monitorId)
+			.param("failures", consecutiveFailures)
+			.param("failingSince", failingSince != null ? utc(failingSince) : null)
+			.param("lastCheckedAt", utc(lastCheckedAt))
+			.update();
+	}
+
+	record HealthState(String name, String url, boolean deleted, int consecutiveFailures, Instant failingSince,
+			Instant lastCheckedAt) {
+	}
+
+	private static Instant instant(OffsetDateTime value) {
+		return value != null ? value.toInstant() : null;
 	}
 
 	static OffsetDateTime utc(Instant instant) {

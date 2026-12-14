@@ -43,7 +43,7 @@ record Monitor(
 	}
 
 	MonitorUpserted toUpsertedEvent() {
-		return new MonitorUpserted(id, url, method, expectedStatus, intervalSeconds, timeoutMs, enabled, version);
+		return new MonitorUpserted(id, name, url, method, expectedStatus, intervalSeconds, timeoutMs, enabled, version);
 	}
 
 	MonitorDeleted toDeletedEvent() {

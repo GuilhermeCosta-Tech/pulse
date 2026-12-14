@@ -9,7 +9,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
-import dev.guilhermecosta.pulse.probing.internal.ProbeResult.FailureReason;
+import dev.guilhermecosta.pulse.probing.FailureReason;
 import dev.guilhermecosta.pulse.probing.internal.ProbeResult.Outcome;
 
 @Repository

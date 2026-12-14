@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import dev.guilhermecosta.pulse.probing.internal.ProbeResult.FailureReason;
+import dev.guilhermecosta.pulse.probing.FailureReason;
 import dev.guilhermecosta.pulse.probing.internal.ProbeResult.Outcome;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
