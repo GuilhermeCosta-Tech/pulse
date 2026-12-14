@@ -31,7 +31,7 @@
 		<!-- Container image (Jib). CI overrides image.revision with the commit SHA. -->
 		<jib-maven-plugin.version>3.5.4</jib-maven-plugin.version>
 		<cyclonedx-maven-plugin.version>2.9.3</cyclonedx-maven-plugin.version>
-		<image.base>gcr.io/distroless/java21-debian12:nonroot@sha256:7e37784d94dccbf5ccb195c73b295f5ad00cd266512dfbac12eb9c3c28f8077d</image.base>
+		<image.base>gcr.io/distroless/java21-debian13:nonroot@sha256:249e69f52732caa6fe4d316fbad209a624ca9652f9c3f61a0dfc91105bdee0e3</image.base>
 		<image.name>ghcr.io/guilhermecosta-tech/pulse</image.name>
 		<image.revision>local</image.revision>
 	</properties>
