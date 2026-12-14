@@ -30,7 +30,7 @@ class ProbeScheduler {
 	private static final Logger log = LoggerFactory.getLogger(ProbeScheduler.class);
 
 	private final ProbeTargetRepository targets;
-	private final CheckResultRepository results;
+	private final ProbeRecorder recorder;
 	private final HttpProber prober;
 	private final Clock clock;
 	private final MeterRegistry meters;
@@ -38,10 +38,10 @@ class ProbeScheduler {
 	private final Semaphore permits;
 	private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
-	ProbeScheduler(ProbeTargetRepository targets, CheckResultRepository results, HttpProber prober, Clock clock,
+	ProbeScheduler(ProbeTargetRepository targets, ProbeRecorder recorder, HttpProber prober, Clock clock,
 			MeterRegistry meters, ProbingProperties properties) {
 		this.targets = targets;
-		this.results = results;
+		this.recorder = recorder;
 		this.prober = prober;
 		this.clock = clock;
 		this.meters = meters;
@@ -72,7 +72,7 @@ class ProbeScheduler {
 	private void execute(ProbeTarget target) {
 		try {
 			var result = prober.probe(target);
-			results.save(target.monitorId(), result);
+			recorder.record(target.monitorId(), result);
 			Timer.builder("pulse.probe.latency")
 				.description("Time until response headers arrived or the probe failed")
 				.tag("outcome", result.outcome().name())

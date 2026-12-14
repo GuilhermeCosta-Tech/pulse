@@ -123,7 +123,7 @@ class ProbeTargetRepositoryIT {
 	}
 
 	private static MonitorUpserted upserted(UUID id, String url, long version) {
-		return new MonitorUpserted(id, url, ProbeMethod.GET, 200, 60, 1_000, true, version);
+		return new MonitorUpserted(id, "test", url, ProbeMethod.GET, 200, 60, 1_000, true, version);
 	}
 
 }

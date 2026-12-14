@@ -10,6 +10,7 @@ import java.util.UUID;
  */
 public record MonitorUpserted(
 		UUID monitorId,
+		String name,
 		String url,
 		ProbeMethod method,
 		int expectedStatus,

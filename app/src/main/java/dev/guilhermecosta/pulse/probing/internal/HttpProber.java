@@ -16,7 +16,7 @@ import javax.net.ssl.SSLException;
 
 import org.springframework.stereotype.Component;
 
-import dev.guilhermecosta.pulse.probing.internal.ProbeResult.FailureReason;
+import dev.guilhermecosta.pulse.probing.FailureReason;
 
 /**
  * Executes a single HTTP probe. Blocking by design: callers run it on a virtual thread, so blocking

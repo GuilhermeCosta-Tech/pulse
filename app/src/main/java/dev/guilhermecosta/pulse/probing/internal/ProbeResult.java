@@ -2,6 +2,8 @@ package dev.guilhermecosta.pulse.probing.internal;
 
 import java.time.Instant;
 
+import dev.guilhermecosta.pulse.probing.FailureReason;
+
 /**
  * Result of a single probe.
  *
@@ -19,17 +21,6 @@ record ProbeResult(
 
 	enum Outcome {
 		UP, DOWN
-	}
-
-	enum FailureReason {
-		/** A response arrived, but with a status other than the expected one. */
-		UNEXPECTED_STATUS,
-		/** No response within the monitor's timeout. */
-		TIMEOUT,
-		/** DNS failure, connection refused/reset, TLS error, etc. */
-		CONNECTION_ERROR,
-		/** The target resolves to an address Pulse refuses to call (SSRF protection). */
-		BLOCKED_TARGET
 	}
 
 	static final int MAX_ERROR_DETAIL_LENGTH = 512;
