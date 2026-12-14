@@ -12,7 +12,8 @@ This is a portfolio project focused on *engineering decisions*, not feature coun
 
 - **Modular monolith** with enforced module boundaries (Spring Modulith) instead of premature microservices.
 - **Reliable side effects** through a transactional outbox, retries with backoff, and idempotency keys.
-- **Concurrency** with Java 21 virtual threads and distributed scheduling that is safe across replicas.
+- **Concurrency** with Java 21 virtual threads, and work sharing across replicas via `FOR UPDATE SKIP LOCKED` instead of a global lock.
+- **Security by default**: SSRF protection for user-supplied URLs (blocks private ranges and the cloud metadata endpoint).
 - **Real infrastructure at zero cost**: k3s on Oracle Cloud Always Free, GitOps with ArgoCD, Terraform, TLS, and observability.
 
 Each significant choice is recorded as an [Architecture Decision Record](docs/adr/).
@@ -30,7 +31,7 @@ flowchart LR
     subgraph K3S["k3s"]
       TR[Traefik Ingress + cert-manager] --> APP
       subgraph APP["pulse (Spring Boot / Java 21) x2 replicas"]
-        M1[monitors] -->|MonitorChanged| M2[probing]
+        M1[monitors] -->|MonitorUpserted / MonitorDeleted| M2[probing]
         M2 -->|ProbeFailed / ProbeRecovered| M3[incidents]
         M3 -->|IncidentOpened / Resolved| M4[notifications]
         M5[statuspage + API]
@@ -50,6 +51,50 @@ flowchart LR
 
 More detail in [docs/architecture.md](docs/architecture.md).
 
+## Running locally
+
+Requirements: Java 21 and Docker.
+
+```bash
+docker compose up -d                 # PostgreSQL on localhost:5432
+cd app && ./mvnw spring-boot:run     # API on http://localhost:8080
+```
+
+Or run without Compose, with a throwaway Testcontainers database: `cd app && ./mvnw spring-boot:test-run`.
+
+To probe services on your own machine (e.g. `http://localhost:3000`), start with `PULSE_PROBING_ALLOW_PRIVATE_TARGETS=true`. Never enable this in a deployed environment.
+
+> ⚠️ The API has no authentication yet (planned with the admin area). Do not expose it publicly.
+
+### API
+
+```bash
+# Create a monitor (defaults: GET, expect 200, every 60 s, 5 s timeout)
+curl -s -X POST localhost:8080/api/monitors -H 'Content-Type: application/json' \
+  -d '{"name": "GitHub", "url": "https://github.com"}'
+
+# Latest probe results (newest first)
+curl -s 'localhost:8080/api/monitors/<id>/checks?limit=5'
+```
+
+| Method | Path | Notes |
+|---|---|---|
+| `POST` | `/api/monitors` | `201` + `Location`; validation errors as RFC 9457 problem details listing each field |
+| `GET` | `/api/monitors`, `/api/monitors/{id}` | |
+| `PUT` | `/api/monitors/{id}` | Full replace; requires the current `version` (`409` on concurrent modification) |
+| `DELETE` | `/api/monitors/{id}` | `204` |
+| `GET` | `/api/monitors/{id}/checks?limit=50` | Outcome `UP`/`DOWN`, failure reason, status code, latency |
+
+Health and metrics: `/actuator/health`, `/actuator/metrics/pulse.probe.latency`, `/actuator/modulith`.
+
+### Tests
+
+```bash
+cd app && ./mvnw verify   # unit + integration tests (PostgreSQL via Testcontainers, HTTP stubs via WireMock)
+```
+
+Highlights: module boundary verification, concurrent claimers never receive the same target, stale/reordered events are ignored, and timeouts, 5xx, refused connections and blocked targets are classified correctly.
+
 ## Tech stack
 
 | Layer | Choice |
@@ -63,8 +108,8 @@ More detail in [docs/architecture.md](docs/architecture.md).
 
 ## Roadmap
 
-- [ ] **M0** – Repository, guardrails, architecture docs
-- [ ] **M1** – Monitors CRUD + scheduled probing
+- [x] **M0** – Repository, guardrails, architecture docs
+- [x] **M1** – Monitors CRUD + scheduled probing
 - [ ] **M2** – Incidents + notifications (outbox, retries, idempotency)
 - [ ] **M3** – Public status page (uptime, p95, error budget)
 - [ ] **M4** – Container image + CI
