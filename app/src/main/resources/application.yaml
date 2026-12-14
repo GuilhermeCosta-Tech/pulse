@@ -1,6 +1,13 @@
+server:
+  # On SIGTERM (every Kubernetes rollout), stop accepting requests and let in-flight ones finish.
+  shutdown: graceful
+
 spring:
   application:
     name: pulse
+  lifecycle:
+    # Must stay below the pod's terminationGracePeriodSeconds (30 s by default).
+    timeout-per-shutdown-phase: 20s
   threads:
     virtual:
       enabled: true

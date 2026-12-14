@@ -27,6 +27,13 @@
 		<java.version>21</java.version>
 		<spring-modulith.version>2.2.0</spring-modulith.version>
 		<wiremock.version>3.13.2</wiremock.version>
+
+		<!-- Container image (Jib). CI overrides image.revision with the commit SHA. -->
+		<jib-maven-plugin.version>3.5.4</jib-maven-plugin.version>
+		<cyclonedx-maven-plugin.version>2.9.3</cyclonedx-maven-plugin.version>
+		<image.base>gcr.io/distroless/java21-debian12:nonroot@sha256:7e37784d94dccbf5ccb195c73b295f5ad00cd266512dfbac12eb9c3c28f8077d</image.base>
+		<image.name>ghcr.io/guilhermecosta-tech/pulse</image.name>
+		<image.revision>local</image.revision>
 	</properties>
 
 	<dependencies>
@@ -148,6 +155,67 @@
 			<plugin>
 				<groupId>org.springframework.boot</groupId>
 				<artifactId>spring-boot-maven-plugin</artifactId>
+			</plugin>
+			<plugin>
+				<!--
+				  Builds the OCI image without a Dockerfile or Docker daemon. Jib never executes
+				  anything inside the image, so arm64 (Oracle Ampere) and amd64 images are assembled
+				  on any CI runner without emulation.
+				-->
+				<groupId>com.google.cloud.tools</groupId>
+				<artifactId>jib-maven-plugin</artifactId>
+				<version>${jib-maven-plugin.version}</version>
+				<configuration>
+					<from>
+						<!-- Distroless: JRE only, no shell or package manager; pinned by digest. -->
+						<image>${image.base}</image>
+						<platforms>
+							<platform>
+								<architecture>arm64</architecture>
+								<os>linux</os>
+							</platform>
+							<platform>
+								<architecture>amd64</architecture>
+								<os>linux</os>
+							</platform>
+						</platforms>
+					</from>
+					<to>
+						<image>${image.name}</image>
+					</to>
+					<container>
+						<!-- distroless "nonroot" user; never run as root -->
+						<user>65532:65532</user>
+						<ports>
+							<port>8080</port>
+						</ports>
+						<jvmFlags>
+							<!-- Size the heap from the container memory limit, leave room for metaspace/threads -->
+							<jvmFlag>-XX:MaxRAMPercentage=75</jvmFlag>
+							<!-- Crash fast on OOM so the orchestrator restarts a clean process -->
+							<jvmFlag>-XX:+ExitOnOutOfMemoryError</jvmFlag>
+						</jvmFlags>
+						<labels>
+							<org.opencontainers.image.source>https://github.com/GuilhermeCosta-Tech/pulse</org.opencontainers.image.source>
+							<org.opencontainers.image.title>pulse</org.opencontainers.image.title>
+							<org.opencontainers.image.description>${project.description}</org.opencontainers.image.description>
+							<org.opencontainers.image.licenses>MIT</org.opencontainers.image.licenses>
+							<org.opencontainers.image.revision>${image.revision}</org.opencontainers.image.revision>
+							<org.opencontainers.image.version>${project.version}</org.opencontainers.image.version>
+						</labels>
+					</container>
+				</configuration>
+			</plugin>
+			<plugin>
+				<!-- Software bill of materials (CycloneDX), attested to the published image in CI -->
+				<groupId>org.cyclonedx</groupId>
+				<artifactId>cyclonedx-maven-plugin</artifactId>
+				<version>${cyclonedx-maven-plugin.version}</version>
+				<configuration>
+					<outputFormat>json</outputFormat>
+					<outputName>bom</outputName>
+					<includeTestScope>false</includeTestScope>
+				</configuration>
 			</plugin>
 			<plugin>
 				<!-- Run *IT integration tests in the verify phase -->
