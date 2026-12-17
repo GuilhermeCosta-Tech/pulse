@@ -132,6 +132,21 @@ See [ADR-0007](adr/0007-container-image.md).
 
 ## Deployment
 
-A single-node k3s cluster on an Oracle Cloud Always Free ARM VM (4 OCPU / 24 GB), provisioned with Terraform. Platform add-ons (cert-manager, CloudNativePG, Sealed Secrets, Grafana Alloy) and the app itself are reconciled by ArgoCD from the `deploy/` directory.
+```
+deploy/
+├── base/                 # app: Deployment (2 replicas), Service, PDB, NetworkPolicies, restricted namespace
+└── overlays/
+    ├── local/            # pulse:local image + Postgres StatefulSet (Docker Hub) with the CloudNativePG contract
+    └── prod/             # (M5b) ghcr.io image by sha tag + CloudNativePG Cluster + Ingress/TLS
+```
+
+The app depends on a **database contract**, not on a database implementation:
+- Service `pulse-db-rw`;
+- Secret `pulse-db-app` (`host`, `dbname`, `username`, `password`);
+- pod label `cnpg.io/cluster=pulse-db`.
+
+CloudNativePG provides exactly this in production; locally, a StatefulSet mimics it. See [ADR-0008](adr/0008-kubernetes-deployment.md).
+
+Target (M5b): a single-node k3s cluster on an Oracle Cloud Always Free ARM VM (4 OCPU / 24 GB), provisioned with Terraform. Platform add-ons (cert-manager, CloudNativePG, Sealed Secrets, Grafana Alloy) and the app are reconciled by ArgoCD from `deploy/`.
 
 See the [ADRs](adr/) for the reasoning behind each choice.
