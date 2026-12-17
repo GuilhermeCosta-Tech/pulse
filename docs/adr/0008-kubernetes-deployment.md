@@ -40,7 +40,9 @@ Pulse will run on a single-node k3s cluster (Oracle Cloud ARM, M5b). Before any 
 - Pods admitted under `restricted` with no warnings; deployed and ready in ~26 s.
 - Rollout restart under traffic: **133 requests, 0 failures**.
 - Kubernetes API and kubelet: reachable from the control pod, **blocked for the app**. Database and public internet: open.
-- Metadata endpoint: no such endpoint exists locally, so it is reported as unverifiable. It becomes verifiable on Oracle Cloud.
+- Metadata endpoint: no such endpoint exists locally, so it is reported as unverifiable there.
+
+In CI (k3d on a GitHub-hosted runner, which runs on Azure), the cloud metadata endpoint **does** exist. The control pod reaches `169.254.169.254`, and the app pod is blocked, so every PR proves the metadata block against a real cloud metadata service. The same run had 178 requests and 0 failures during the rollout.
 
 ## Consequences
 
