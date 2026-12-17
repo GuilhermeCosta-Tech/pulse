@@ -17,6 +17,10 @@ env:
   # Trivy runs from its official image pinned by digest (not the GitHub Action, whose tags were
   # once hijacked in a supply-chain attack).
   TRIVY: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+  # k3d binary verified by checksum; k3s pinned to the version used in production.
+  K3D_VERSION: v5.9.0
+  K3D_SHA256: 06d8f25bc3a971c4eb29e0ff08429b180402db0f4dec838c9eac427e296800a0
+  K3S_IMAGE: rancher/k3s:v1.35.0-k3s1
 
 # Third-party actions are pinned to full commit SHAs; the comment shows the release.
 jobs:
@@ -85,6 +89,31 @@ jobs:
           "$TRIVY" image --input /work/jib-image.tar
           --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress
 
+      # Deploy the same image to a real k3s (same version as production) and verify the
+      # Kubernetes-level properties: restricted Pod Security, zero-downtime rollout, NetworkPolicy.
+      - name: Create k3s cluster (k3d)
+        run: |
+          curl -fsSL -o /tmp/k3d "https://github.com/k3d-io/k3d/releases/download/${K3D_VERSION}/k3d-linux-amd64"
+          echo "${K3D_SHA256}  /tmp/k3d" | sha256sum --check --strict
+          sudo install -m 0755 /tmp/k3d /usr/local/bin/k3d
+          k3d cluster create pulse --image "$K3S_IMAGE" --k3s-arg "--disable=traefik@server:0" --wait
+          docker tag pulse:ci pulse:local
+          k3d image import pulse:local --cluster pulse
+
+      - name: Deploy and verify on Kubernetes
+        env:
+          KUBE_CONTEXT: k3d-pulse
+          SKIP_BUILD: "1"
+        run: |
+          scripts/local-cluster.sh up
+          scripts/local-cluster.sh test
+
+      - name: Cluster diagnostics
+        if: failure()
+        run: |
+          kubectl --context k3d-pulse -n pulse get pods,events -o wide || true
+          kubectl --context k3d-pulse -n pulse logs deployment/pulse --tail=100 || true
+
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: image
@@ -125,6 +154,16 @@ jobs:
           digest="$(cat app/target/jib-image.digest)"
           cosign sign --yes "$IMAGE@$digest"
           cosign attest --yes --type cyclonedx --predicate app/target/bom.json "$IMAGE@$digest"
+
+          # Verify what was just published, exactly as a consumer (e.g. the cluster) would:
+          # signed by THIS workflow on main, through GitHub's OIDC issuer.
+          identity="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/ci.yml@refs/heads/main"
+          issuer="https://token.actions.githubusercontent.com"
+          cosign verify "$IMAGE@$digest" \
+            --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" > /dev/null
+          cosign verify-attestation "$IMAGE@$digest" --type cyclonedx \
+            --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" > /dev/null
+          echo "Signature and SBOM attestation verified for $IMAGE@$digest"
           {
             echo "### Published image"
             echo
