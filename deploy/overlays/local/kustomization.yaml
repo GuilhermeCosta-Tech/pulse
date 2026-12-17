@@ -1,0 +1,26 @@
+# Local cluster (Colima/k3s). The app is the image built by Jib into the local Docker daemon, and
+# Postgres is a single-instance StatefulSet from Docker Hub exposing the same contract as
+# CloudNativePG (Service pulse-db-rw, Secret pulse-db-app, label cnpg.io/cluster=pulse-db).
+# The Secret is created by scripts/local-cluster.sh with a random password; nothing secret is in git.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: pulse
+
+resources:
+  - ../../base
+  - postgres.yaml
+
+images:
+  - name: ghcr.io/guilhermecosta-tech/pulse
+    newName: pulse
+    newTag: local
+
+patches:
+  - target:
+      kind: Deployment
+      name: pulse
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: Never

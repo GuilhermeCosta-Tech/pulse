@@ -1,0 +1,67 @@
+# Network least privilege for the app pods.
+#
+# Egress is the interesting part: Pulse fetches user-supplied URLs. The app already refuses
+# private/link-local targets (TargetAddressPolicy), but this policy enforces the same rule at the
+# network layer, so a bug, a DNS-rebinding trick or a redirect bypass in the app still cannot reach
+# cluster services, the node, or the cloud metadata endpoint (defense in depth).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: pulse
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: pulse
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports:
+        - port: 8080 # from the ingress controller and in-cluster clients
+  egress:
+    # DNS
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+    # Database (CloudNativePG labels its pods with cnpg.io/cluster; the local overlay mirrors it)
+    - to:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: pulse-db
+      ports:
+        - port: 5432
+    # Probes and Telegram: the public internet only.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8 # private (also pod/service CIDRs on most clusters)
+              - 172.16.0.0/12 # private
+              - 192.168.0.0/16 # private
+              - 100.64.0.0/10 # carrier-grade NAT
+              - 169.254.0.0/16 # link-local, incl. cloud metadata 169.254.169.254
+              - 127.0.0.0/8 # loopback
+              - 0.0.0.0/8 # "this network"
+---
+# Only the app may talk to the database.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: pulse-db
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/cluster: pulse-db
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: pulse
+      ports:
+        - port: 5432

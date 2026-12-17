@@ -1,0 +1,23 @@
+# Pulse application manifests shared by every environment.
+# The database is provided per environment (overlays) behind a stable contract:
+#   - Service  pulse-db-rw   (read-write endpoint, port 5432)
+#   - Secret   pulse-db-app  (keys: host, dbname, username, password)
+# This is exactly what CloudNativePG creates for a Cluster named "pulse-db", so the app manifests
+# are identical whether Postgres is run by CloudNativePG (cloud) or a plain StatefulSet (local).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: pulse
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: pulse
+    includeSelectors: false
+
+resources:
+  - namespace.yaml
+  - serviceaccount.yaml
+  - deployment.yaml
+  - service.yaml
+  - pdb.yaml
+  - networkpolicy.yaml
