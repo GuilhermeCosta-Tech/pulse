@@ -16,6 +16,7 @@ This is a portfolio project focused on *engineering decisions*, not feature coun
 - **Security by default**: SSRF protection for user-supplied URLs (blocks private ranges and the cloud metadata endpoint), and a public page with a strict CSP that never exposes monitored URLs.
 - **Read models that scale with data, not traffic**: hourly rollups for long-window availability and a cached status snapshot.
 - **A secure supply chain**: reproducible multi-arch images, smoke-tested under production constraints, scanned, signed keyless and shipped with an SBOM.
+- **Kubernetes done right and proven**: restricted Pod Security, zero-downtime rollouts verified under traffic, and NetworkPolicies as a second SSRF layer, tested with a control group on every PR.
 - **Real infrastructure at zero cost**: k3s on Oracle Cloud Always Free, GitOps with ArgoCD, Terraform, TLS, and observability.
 
 Each significant choice is recorded as an [Architecture Decision Record](docs/adr/).
@@ -122,6 +123,19 @@ cosign verify ghcr.io/guilhermecosta-tech/pulse:main \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
+### Kubernetes (local)
+
+The manifests live in `deploy/` (Kustomize). The `local` overlay runs on any local k3s (e.g. `colima start --kubernetes`):
+
+```bash
+scripts/local-cluster.sh up     # build image, create DB secret, deploy (2 replicas + Postgres)
+scripts/local-cluster.sh test   # API/page, zero-downtime rollout under traffic, NetworkPolicy egress checks
+kubectl --context colima -n pulse port-forward svc/pulse 8080:80   # open http://localhost:8080
+scripts/local-cluster.sh down
+```
+
+Pods run under the `restricted` Pod Security Standard. A NetworkPolicy keeps the app away from private networks and the cloud metadata endpoint. CI runs the same deploy-and-test on k3d for every PR.
+
 ### Tests
 
 ```bash
@@ -154,7 +168,8 @@ Highlights:
 - [x] **M2** – Incidents + notifications (outbox, retries, idempotency)
 - [x] **M3** – Public status page (uptime, p95, error budget)
 - [x] **M4** – Container image + CI
-- [ ] **M5** – Kubernetes (k3d locally, then OCI via Terraform + ArgoCD)
+- [x] **M5a** – Kubernetes manifests, verified on local k3s and in CI
+- [ ] **M5b** – Oracle Cloud via Terraform + k3s + ArgoCD + CloudNativePG + TLS
 - [ ] **M6** – Observability + polish
 - [ ] **M7** – Load testing, tested failure modes, zero-downtime migrations, multi-tenancy, self-SLOs
 
