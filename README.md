@@ -4,7 +4,7 @@
 
 Pulse probes HTTP endpoints on a schedule, tracks uptime, p95 latency and SLO error budgets, opens incidents after consecutive failures (with flap protection), and alerts via Telegram/Discord.
 
-**Status:** 🚧 early development — see [Roadmap](#roadmap).
+**Status:** the application is feature-complete; the cloud deployment is written and validated but not applied yet — see [Roadmap](#roadmap).
 
 ## Why this project
 
@@ -41,7 +41,7 @@ flowchart LR
       end
       APP --> PG[(Postgres via CloudNativePG)]
       ARGO[ArgoCD] -.sync.-> APP
-      ALLOY[Grafana Alloy] -.OTLP.-> GC
+      ALLOY[Grafana Alloy] -.metrics.-> GC
     end
     OS[(Object Storage — backups + Terraform state)]
     PG -.backup.-> OS
@@ -56,22 +56,33 @@ More detail in [docs/architecture.md](docs/architecture.md).
 
 ## Running locally
 
-Requirements: Java 21 and Docker.
+**With only Java 21** (the database is thrown away when you stop it):
+
+```bash
+cd app
+export PULSE_ADMIN_PASSWORD=choose-12-or-more-characters    # PowerShell: $env:PULSE_ADMIN_PASSWORD = "..."
+./mvnw spring-boot:test-run                                 # Windows: .\mvnw.cmd spring-boot:test-run
+```
+
+**With Docker** (data is kept):
 
 ```bash
 docker compose up -d                 # PostgreSQL on localhost:5432
-cd app && ./mvnw spring-boot:run     # API on http://localhost:8080
+cd app && ./mvnw spring-boot:run
 ```
 
-Open http://localhost:8080 for the status page.
+| Open | What |
+|---|---|
+| http://localhost:8080 | Public status page |
+| http://localhost:8080/admin | Add, edit, pause and delete monitors. User `admin`; without `PULSE_ADMIN_PASSWORD`, look for the generated password in the log |
 
-Or run without Compose, with a throwaway Testcontainers database: `cd app && ./mvnw spring-boot:test-run`.
+New to the code? Start with the [guided tour](docs/guide.md).
 
 To probe services on your own machine (e.g. `http://localhost:3000`), start with `PULSE_PROBING_ALLOW_PRIVATE_TARGETS=true`. Never enable this in a deployed environment.
 
-### Telegram alerts
+### Telegram and Discord alerts
 
-Without configuration, alerts are written to the log. To send them to Telegram, create a bot with [@BotFather](https://t.me/BotFather), add it to a chat, and set:
+Without configuration, alerts are written to the log. For Discord, create a webhook in the channel's settings and set `PULSE_NOTIFICATIONS_DISCORD_WEBHOOK_URL`. To send them to Telegram, create a bot with [@BotFather](https://t.me/BotFather), add it to a chat, and set:
 
 ```bash
 export PULSE_NOTIFICATIONS_TELEGRAM_BOT_TOKEN=...   # from BotFather; keep it out of git
@@ -80,17 +91,19 @@ export PULSE_NOTIFICATIONS_TELEGRAM_CHAT_ID=...     # the chat's numeric id
 
 An incident opens after 3 consecutive failed probes (`PULSE_INCIDENTS_FAILURE_THRESHOLD`) and resolves on the first success.
 
-> ⚠️ The API has no authentication yet (planned with the admin area). Do not expose it publicly.
-
 ### API
 
+Everything except the status page and health checks needs the administrator's credentials.
+
 ```bash
+AUTH="admin:$PULSE_ADMIN_PASSWORD"
+
 # Create a monitor (defaults: GET, expect 200, every 60 s, 5 s timeout)
-curl -s -X POST localhost:8080/api/monitors -H 'Content-Type: application/json' \
+curl -s -u "$AUTH" -X POST localhost:8080/api/monitors -H 'Content-Type: application/json' \
   -d '{"name": "GitHub", "url": "https://github.com"}'
 
 # Latest probe results (newest first)
-curl -s 'localhost:8080/api/monitors/<id>/checks?limit=5'
+curl -s -u "$AUTH" 'localhost:8080/api/monitors/<id>/checks?limit=5'
 ```
 
 | Method | Path | Notes |
@@ -101,9 +114,9 @@ curl -s 'localhost:8080/api/monitors/<id>/checks?limit=5'
 | `DELETE` | `/api/monitors/{id}` | `204` |
 | `GET` | `/api/monitors/{id}/checks?limit=50` | Outcome `UP`/`DOWN`, failure reason, status code, latency |
 | `GET` | `/api/incidents?open=true&monitorId=&limit=50` | Newest first; status, start/open/resolve times, cause |
-| `GET` | `/` and `/api/status` | Public status page (HTML) and the same snapshot as JSON; cached 15 s; no URLs exposed |
+| `GET` | `/` and `/api/status` | Public status page (HTML) and the same snapshot as JSON; cached 15 s; no URLs exposed; no login |
 
-Health and metrics: `/actuator/health`, `/actuator/metrics/pulse.probe.latency`, `/actuator/modulith`.
+Health and metrics: `/actuator/health`, `/actuator/prometheus`, `/actuator/modulith`. Objectives, dashboard and alert rules: [docs/slo.md](docs/slo.md).
 
 ### Container image
 
@@ -142,6 +155,8 @@ Pods run under the `restricted` Pod Security Standard. A NetworkPolicy keeps the
 cd app && ./mvnw verify   # unit + integration tests (PostgreSQL via Testcontainers, HTTP stubs via WireMock)
 ```
 
+Without Docker, the tests use native PostgreSQL 18 binaries that Maven downloads.
+
 Highlights:
 - **Module boundaries:** verified by a test.
 - **Probe claiming:** concurrent claimers never receive the same target.
@@ -149,6 +164,8 @@ Highlights:
 - **Notifications:** 4 concurrent workers send exactly one alert. Alerts are retried with backoff, honour `retry_after`, and are abandoned on permanent errors. The bot token never appears in error messages.
 - **End-to-end flow:** a failing monitor pages once even when Telegram fails the first call, and its recovery is announced.
 - **Status page:** the status logic is a pure function with unit tests (error budget math, status precedence, day grading). The rendered page escapes markup in names, never contains monitored URLs, and is served with a strict CSP.
+- **Security:** everything is private unless listed as public, and another website cannot act with the administrator's credentials.
+- **Database outage:** the connection of a running application is cut; the status page stays up and probing resumes.
 
 ## Tech stack
 
@@ -158,8 +175,8 @@ Highlights:
 | Persistence | PostgreSQL, Flyway |
 | Testing | JUnit 5, Testcontainers, WireMock, ArchUnit |
 | Delivery | GitHub Actions, Jib (multi-arch, distroless), GHCR, cosign + CycloneDX SBOM, Trivy, ArgoCD |
-| Infrastructure | Terraform (OCI), k3s, Traefik, cert-manager, CloudNativePG, Sealed Secrets |
-| Observability | Micrometer, OpenTelemetry, Grafana Alloy, Grafana Cloud |
+| Infrastructure | Terraform (OCI), k3s, Traefik, cert-manager, CloudNativePG |
+| Observability | Micrometer, Prometheus, Grafana Alloy, Grafana Cloud |
 
 ## Roadmap
 
@@ -169,9 +186,10 @@ Highlights:
 - [x] **M3** – Public status page (uptime, p95, error budget)
 - [x] **M4** – Container image + CI
 - [x] **M5a** – Kubernetes manifests, verified on local k3s and in CI
-- [ ] **M5b** – Oracle Cloud via Terraform + k3s + ArgoCD + CloudNativePG + TLS
-- [ ] **M6** – Observability + polish
-- [ ] **M7** – Load testing, tested failure modes, zero-downtime migrations, multi-tenancy, self-SLOs
+- [ ] **M5b** – Oracle Cloud via Terraform + k3s + ArgoCD + CloudNativePG + TLS: written and validated in CI; **the first real deployment is pending** ([steps](docs/operations.md))
+- [x] **M6** – Admin login and pages, Discord, metrics, dashboard and alert rules
+- [x] **M7** – Load testing, tested failure modes, data retention, zero-downtime migrations, self-SLOs
+- [ ] **Later** – Multi-tenancy
 
 ## License
 
