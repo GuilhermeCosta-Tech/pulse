@@ -155,6 +155,6 @@ CloudNativePG provides exactly this in production; locally, a StatefulSet mimics
 
 For the free demo, `compose.demo.yaml` runs the same image behind a Cloudflare tunnel ([ADR-0011](adr/0011-free-live-demo.md)).
 
-Target (not applied): a single-node k3s cluster on an Oracle Cloud Always Free ARM VM (4 OCPU / 24 GB), provisioned with Terraform. Platform add-ons (cert-manager, CloudNativePG, optionally Grafana Alloy) and the app are reconciled by ArgoCD from `deploy/`.
+Target (not applied): a single-node k3s cluster on an Oracle Cloud ARM VM, provisioned with Terraform. Platform add-ons (cert-manager, CloudNativePG, optionally Grafana Alloy) and the app are reconciled by ArgoCD from `deploy/`.
 
 See the [ADRs](adr/) for the reasoning behind each choice.
