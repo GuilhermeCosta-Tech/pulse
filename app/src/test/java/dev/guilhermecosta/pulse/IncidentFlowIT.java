@@ -45,7 +45,7 @@ import com.github.tomakehurst.wiremock.matching.RequestPatternBuilder;
 		properties = { "pulse.probing.allow-private-targets=true", "pulse.probing.tick=100ms",
 				"pulse.incidents.failure-threshold=2", "pulse.events.resubmission.interval=300ms",
 				"pulse.events.resubmission.min-age=0s", "pulse.notifications.delivery.initial-backoff=200ms" })
-@Import(TestcontainersConfiguration.class)
+@Import({ TestcontainersConfiguration.class, TestAdmin.class })
 @DirtiesContext
 class IncidentFlowIT {
 
@@ -77,13 +77,12 @@ class IncidentFlowIT {
 	@BeforeEach
 	void cleanSlate() {
 		// Other test classes leave monitors behind; this context's scheduler would probe them too.
-		jdbc.sql("TRUNCATE monitor, probe_target, check_result, incident, incident_monitor_state, "
-				+ "notification_delivery, event_publication").update();
+		TestDatabase.clear(jdbc);
 	}
 
 	@Test
 	void failingMonitorPagesOnceAndRecoveryIsAnnounced() {
-		var http = RestClient.create("http://localhost:" + port);
+		var http = TestAdmin.http(port).build();
 		stub.stubFor(get("/service").willReturn(aResponse().withStatus(503)));
 		// Telegram fails once, then accepts: the alert must still arrive, exactly once.
 		stub.stubFor(post(urlPathMatching("/bot.+/sendMessage")).inScenario("telegram")

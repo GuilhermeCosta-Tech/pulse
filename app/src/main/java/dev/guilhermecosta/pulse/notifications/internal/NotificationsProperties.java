@@ -12,7 +12,8 @@ import jakarta.validation.constraints.Positive;
 
 @Validated
 @ConfigurationProperties("pulse.notifications")
-record NotificationsProperties(@Valid @NotNull Telegram telegram, @Valid @NotNull Delivery delivery) {
+record NotificationsProperties(@Valid @NotNull Telegram telegram, @Valid @NotNull Discord discord,
+		@Valid @NotNull Delivery delivery) {
 
 	/**
 	 * Telegram channel. Enabled when both {@code botToken} and {@code chatId} are set; provide them
@@ -29,6 +30,21 @@ record NotificationsProperties(@Valid @NotNull Telegram telegram, @Valid @NotNul
 		public String toString() {
 			return "Telegram[botToken=" + (isConfigured() ? "******" : "<unset>") + ", chatId=" + chatId
 					+ ", apiBaseUrl=" + apiBaseUrl + "]";
+		}
+
+	}
+
+	/** Discord channel. Enabled when {@code webhookUrl} is set; the URL is a secret, like the Telegram token. */
+	record Discord(String webhookUrl) {
+
+		boolean isConfigured() {
+			return webhookUrl != null && !webhookUrl.isBlank();
+		}
+
+		/** Never print the webhook URL, e.g. if configuration gets logged. */
+		@Override
+		public String toString() {
+			return "Discord[webhookUrl=" + (isConfigured() ? "******" : "<unset>") + "]";
 		}
 
 	}

@@ -9,6 +9,8 @@ import org.springframework.stereotype.Service;
 
 import dev.guilhermecosta.pulse.notifications.internal.DeliveryRepository.Key;
 import dev.guilhermecosta.pulse.notifications.internal.DeliveryRepository.Status;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 
 /**
  * Delivers one alert to one channel at most once per successful send, with retries.
@@ -40,11 +42,14 @@ class DeliveryService {
 
 	private final DeliveryRepository deliveries;
 	private final Clock clock;
+	private final MeterRegistry meters;
 	private final NotificationsProperties.Delivery config;
 
-	DeliveryService(DeliveryRepository deliveries, Clock clock, NotificationsProperties properties) {
+	DeliveryService(DeliveryRepository deliveries, Clock clock, MeterRegistry meters,
+			NotificationsProperties properties) {
 		this.deliveries = deliveries;
 		this.clock = clock;
+		this.meters = meters;
 		this.config = properties.delivery();
 	}
 
@@ -62,6 +67,7 @@ class DeliveryService {
 		try {
 			notifier.send(alert);
 			deliveries.markSent(key, clock.instant());
+			count(key, "sent");
 			return Result.DONE;
 		}
 		catch (NotificationException ex) {
@@ -72,6 +78,7 @@ class DeliveryService {
 	private Result handleFailure(Key key, int attempt, NotificationException ex) {
 		if (ex.isPermanent() || attempt >= config.maxAttempts()) {
 			deliveries.abandon(key, ex.getMessage());
+			count(key, "abandoned");
 			log.error("Abandoned {} notification for incident {} via {} after {} attempt(s): {}", key.transition(),
 					key.incidentId(), key.channel(), attempt, ex.getMessage());
 			return Result.DONE;
@@ -80,10 +87,20 @@ class DeliveryService {
 		if (ex.retryAfter() != null && ex.retryAfter().compareTo(delay) > 0) {
 			delay = ex.retryAfter();
 		}
+		count(key, "retried");
 		deliveries.scheduleRetry(key, clock.instant().plus(delay), ex.getMessage());
 		log.warn("Notification for incident {} via {} failed (attempt {}), retrying in {}: {}", key.incidentId(),
 				key.channel(), attempt, delay, ex.getMessage());
 		return Result.RETRY_LATER;
+	}
+
+	private void count(Key key, String result) {
+		Counter.builder("pulse.notifications")
+			.description("Notification delivery attempts by outcome; any 'abandoned' is a lost alert")
+			.tag("channel", key.channel())
+			.tag("result", result)
+			.register(meters)
+			.increment();
 	}
 
 	/** {@code initialBackoff * 2^(attempt-1)}, capped at {@code maxBackoff}. */

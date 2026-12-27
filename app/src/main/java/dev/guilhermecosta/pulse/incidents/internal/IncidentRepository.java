@@ -71,6 +71,10 @@ class IncidentRepository {
 			.optional();
 	}
 
+	int countOpen() {
+		return jdbc.sql("SELECT count(*) FROM incident WHERE resolved_at IS NULL").query(Integer.class).single();
+	}
+
 	void insert(Incident incident) {
 		jdbc.sql("""
 				INSERT INTO incident (id, monitor_id, monitor_name, url, started_at, opened_at, failure_reason,

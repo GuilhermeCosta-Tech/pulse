@@ -18,6 +18,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
+import dev.guilhermecosta.pulse.TestDatabase;
 import dev.guilhermecosta.pulse.TestcontainersConfiguration;
 import dev.guilhermecosta.pulse.monitors.MonitorDeleted;
 import dev.guilhermecosta.pulse.monitors.MonitorUpserted;
@@ -37,7 +38,7 @@ class ProbeTargetRepositoryIT {
 
 	@BeforeEach
 	void cleanUp() {
-		jdbc.sql("TRUNCATE probe_target").update();
+		TestDatabase.clear(jdbc);
 	}
 
 	@Test

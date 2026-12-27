@@ -1,6 +1,9 @@
 server:
   # On SIGTERM (every Kubernetes rollout), stop accepting requests and let in-flight ones finish.
   shutdown: graceful
+  # Behind the ingress, take scheme and client address from X-Forwarded-*, but only when the request
+  # comes from a private address (Tomcat's RemoteIpValve), so clients cannot spoof them.
+  forward-headers-strategy: native
 
 spring:
   application:
@@ -15,6 +18,13 @@ spring:
     url: ${PULSE_DB_URL:jdbc:postgresql://localhost:5432/pulse}
     username: ${PULSE_DB_USER:pulse}
     password: ${PULSE_DB_PASSWORD:pulse}
+    hikari:
+      # Fail (and serve the cached status page) instead of queueing for the default 30 s. In ms.
+      connection-timeout: 10000
+  flyway:
+    postgresql:
+      # Session-level lock: the default transactional lock would deadlock CREATE INDEX CONCURRENTLY.
+      transactional-lock: false
   mvc:
     problemdetails:
       enabled: true
@@ -33,13 +43,25 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics,modulith
+        include: health,info,metrics,modulith,prometheus
   endpoint:
     health:
       probes:
         enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      # A few fixed buckets (250 ms is the objective in docs/slo.md) instead of dozens per URL.
+      slo:
+        http.server.requests: 10ms,50ms,100ms,250ms,500ms,1s,5s
 
 pulse:
+  admin:
+    # Everything except the public status page needs these credentials. Set PULSE_ADMIN_PASSWORD
+    # (12+ characters); without it a random password is generated and logged at every start.
+    username: admin
+    password: ""
   events:
     resubmission:
       enabled: true
@@ -53,6 +75,9 @@ pulse:
       bot-token: ""
       chat-id: ""
       api-base-url: https://api.telegram.org
+    discord:
+      # Set PULSE_NOTIFICATIONS_DISCORD_WEBHOOK_URL to enable. The URL is a secret.
+      webhook-url: ""
     delivery:
       max-attempts: 12
       initial-backoff: 5s
@@ -71,4 +96,9 @@ pulse:
     # Block probes to loopback, private, link-local (e.g. cloud metadata) and other
     # internal addresses. Only enable for local development and tests.
     allow-private-targets: false
+    retention:
+      raw-results: 7d
+      rollups: 100d
+      interval: 1h
+      batch-size: 5000
     user-agent: "Pulse/0.1 (+https://github.com/GuilhermeCosta-Tech/pulse)"

@@ -6,9 +6,12 @@ import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.zip.GZIPInputStream;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -20,19 +23,22 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.web.client.RestClient;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 
+import dev.guilhermecosta.pulse.TestDatabase;
+import dev.guilhermecosta.pulse.TestAdmin;
 import dev.guilhermecosta.pulse.TestcontainersConfiguration;
 
 /** The public page and API rendered from real probe data, plus the security properties of the page. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
 		properties = { "pulse.probing.allow-private-targets=true", "pulse.probing.tick=100ms",
 				"pulse.statuspage.cache-ttl=0s", "pulse.statuspage.title=Acme status" })
-@Import(TestcontainersConfiguration.class)
+@Import({ TestcontainersConfiguration.class, TestAdmin.class })
 @DirtiesContext
 class StatusPageIT {
 
@@ -60,9 +66,9 @@ class StatusPageIT {
 
 	@BeforeEach
 	void setUp() {
-		jdbc.sql("TRUNCATE monitor, probe_target, check_result, check_rollup_hourly, incident, "
-				+ "incident_monitor_state, notification_delivery, event_publication").update();
-		http = RestClient.create("http://localhost:" + port);
+		TestDatabase.clear(jdbc);
+		// The simple client leaves Accept-Encoding and Content-Encoding alone, so tests see the raw response.
+		http = TestAdmin.http(port).requestFactory(new SimpleClientHttpRequestFactory()).build();
 	}
 
 	@Test
@@ -107,6 +113,19 @@ class StatusPageIT {
 			assertThat(component).doesNotContainKey("url");
 			assertThat((List<?>) component.get("days")).hasSize(30);
 		});
+	}
+
+	@Test
+	void compressesForClientsThatAcceptIt() throws Exception {
+		var plain = http.get().uri("/").header("Accept-Encoding", "identity").retrieve().toEntity(byte[].class);
+		var gzip = http.get().uri("/").header("Accept-Encoding", "gzip, br").retrieve().toEntity(byte[].class);
+
+		assertThat(plain.getHeaders().getFirst("Content-Encoding")).isNull();
+		assertThat(gzip.getHeaders().getFirst("Content-Encoding")).isEqualTo("gzip");
+		assertThat(gzip.getHeaders().getVary()).contains("Accept-Encoding");
+		try (var body = new GZIPInputStream(new ByteArrayInputStream(gzip.getBody()))) {
+			assertThat(new String(body.readAllBytes(), StandardCharsets.UTF_8)).contains("<title>Acme status</title>");
+		}
 	}
 
 	@Test

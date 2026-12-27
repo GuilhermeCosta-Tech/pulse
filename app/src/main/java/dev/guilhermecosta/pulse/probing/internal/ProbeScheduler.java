@@ -1,6 +1,7 @@
 package dev.guilhermecosta.pulse.probing.internal;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
@@ -12,6 +13,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProp
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import jakarta.annotation.PreDestroy;
@@ -29,11 +31,15 @@ class ProbeScheduler {
 
 	private static final Logger log = LoggerFactory.getLogger(ProbeScheduler.class);
 
+	/** Pulse's own SLO: 99.9 % of probes start within this time of their schedule (docs/slo.md). */
+	static final Duration SCHEDULE_LAG_OBJECTIVE = Duration.ofSeconds(5);
+
 	private final ProbeTargetRepository targets;
 	private final ProbeRecorder recorder;
 	private final HttpProber prober;
 	private final Clock clock;
 	private final MeterRegistry meters;
+	private final Timer scheduleLag;
 	private final int batchSize;
 	private final Semaphore permits;
 	private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
@@ -47,6 +53,14 @@ class ProbeScheduler {
 		this.meters = meters;
 		this.batchSize = properties.batchSize();
 		this.permits = new Semaphore(properties.maxInFlight());
+		this.scheduleLag = Timer.builder("pulse.probe.schedule.lag")
+			.description("How late probes start compared with their schedule")
+			.serviceLevelObjectives(Duration.ofSeconds(1), Duration.ofSeconds(2), SCHEDULE_LAG_OBJECTIVE,
+					Duration.ofSeconds(30))
+			.register(meters);
+		Gauge.builder("pulse.probe.in.flight", permits, p -> properties.maxInFlight() - p.availablePermits())
+			.description("Probes running on this instance")
+			.register(meters);
 	}
 
 	@Scheduled(fixedDelayString = "${pulse.probing.tick}")
@@ -70,6 +84,7 @@ class ProbeScheduler {
 	}
 
 	private void execute(ProbeTarget target) {
+		scheduleLag.record(Duration.between(target.dueAt(), clock.instant()));
 		try {
 			var result = prober.probe(target);
 			recorder.record(target.monitorId(), result);

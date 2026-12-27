@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pulse admin</title>
+  <link rel="stylesheet" th:href="@{/css/status.css}">
+  <link rel="stylesheet" th:href="@{/css/admin.css}">
+  <script th:src="@{/js/admin.js}" defer></script>
+</head>
+<body>
+<main>
+  <header class="admin-head">
+    <h1>Monitors</h1>
+    <a th:href="@{/}">Status page</a>
+  </header>
+
+  <p class="muted" th:if="${monitors.isEmpty()}">No monitors yet. Add the first one below.</p>
+  <div class="table-wrap" th:unless="${monitors.isEmpty()}">
+    <table>
+      <thead><tr><th>Name</th><th>Target</th><th>Every</th><th>State</th><th></th></tr></thead>
+      <tbody>
+        <tr th:each="m : ${monitors}">
+          <td><a th:href="@{/admin/monitors/{id}(id=${m.id()})}" th:text="${m.name()}">Name</a></td>
+          <td class="url" th:text="${m.method() + ' ' + m.url()}">GET https://example.com</td>
+          <td th:text="${m.intervalSeconds() + ' s'}">60 s</td>
+          <td th:text="${m.enabled()} ? 'Active' : 'Paused'">Active</td>
+          <td class="actions">
+            <a th:href="@{/api/monitors/{id}/checks(id=${m.id()},limit=20)}">Checks</a>
+            <form method="post" th:action="@{/admin/monitors/{id}/delete(id=${m.id()})}"
+                  th:data-confirm="${'Delete ' + m.name() + '?'}">
+              <button type="submit" class="danger">Delete</button>
+            </form>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <section class="panel">
+    <h2>Add a monitor</h2>
+    <form th:replace="~{admin-monitor :: form('Add monitor')}"></form>
+  </section>
+</main>
+</body>
+</html>

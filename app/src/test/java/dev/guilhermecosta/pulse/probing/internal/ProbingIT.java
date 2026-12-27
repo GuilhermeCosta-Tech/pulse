@@ -29,6 +29,8 @@ import org.springframework.web.client.RestClient;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 
+import dev.guilhermecosta.pulse.TestDatabase;
+import dev.guilhermecosta.pulse.TestAdmin;
 import dev.guilhermecosta.pulse.TestcontainersConfiguration;
 
 /**
@@ -37,7 +39,7 @@ import dev.guilhermecosta.pulse.TestcontainersConfiguration;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
 		properties = { "pulse.probing.allow-private-targets=true", "pulse.probing.tick=100ms" })
-@Import(TestcontainersConfiguration.class)
+@Import({ TestcontainersConfiguration.class, TestAdmin.class })
 @DirtiesContext // stop this context's scheduler once done, so it cannot interfere with other test classes
 class ProbingIT {
 
@@ -66,8 +68,8 @@ class ProbingIT {
 
 	@BeforeEach
 	void setUp() {
-		jdbc.sql("TRUNCATE monitor, probe_target, check_result, event_publication").update();
-		http = RestClient.create("http://localhost:" + port);
+		TestDatabase.clear(jdbc);
+		http = TestAdmin.http(port).build();
 	}
 
 	@Test
