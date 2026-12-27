@@ -1,0 +1,63 @@
+// Scrapes every Pulse pod and pushes to Grafana Cloud. Only the metrics used by the dashboard and the
+// alerts are kept, to stay within the free tier.
+discovery.kubernetes "pulse" {
+	role = "pod"
+
+	namespaces {
+		names = ["pulse"]
+	}
+
+	selectors {
+		role  = "pod"
+		label = "app.kubernetes.io/name=pulse"
+	}
+}
+
+discovery.relabel "pulse" {
+	targets = discovery.kubernetes.pulse.targets
+
+	rule {
+		source_labels = ["__meta_kubernetes_pod_container_port_name"]
+		regex         = "http"
+		action        = "keep"
+	}
+
+	rule {
+		source_labels = ["__meta_kubernetes_pod_name"]
+		target_label  = "pod"
+	}
+}
+
+prometheus.scrape "pulse" {
+	targets         = discovery.relabel.pulse.output
+	job_name        = "pulse"
+	metrics_path    = "/actuator/prometheus"
+	scrape_interval = "30s"
+	forward_to      = [prometheus.relabel.keep.receiver]
+
+	basic_auth {
+		username = "admin"
+		password = sys.env("PULSE_ADMIN_PASSWORD")
+	}
+}
+
+prometheus.relabel "keep" {
+	forward_to = [prometheus.remote_write.grafana_cloud.receiver]
+
+	rule {
+		source_labels = ["__name__"]
+		regex         = "up|pulse_.*|http_server_requests_seconds_.*|hikaricp_connections.*|jvm_memory_.*|process_cpu_usage"
+		action        = "keep"
+	}
+}
+
+prometheus.remote_write "grafana_cloud" {
+	endpoint {
+		url = sys.env("GRAFANA_CLOUD_URL")
+
+		basic_auth {
+			username = sys.env("GRAFANA_CLOUD_USER")
+			password = sys.env("GRAFANA_CLOUD_TOKEN")
+		}
+	}
+}

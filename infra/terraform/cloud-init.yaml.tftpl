@@ -1,0 +1,55 @@
+#cloud-config
+# Turns a fresh Ubuntu VM into a k3s node that deploys itself: k3s applies every file in its manifests
+# directory, which installs ArgoCD, which then deploys everything else from git.
+package_update: true
+
+write_files:
+  - path: /var/lib/rancher/k3s/server/manifests/argocd.yaml
+    permissions: "0600"
+    content: |
+      apiVersion: helm.cattle.io/v1
+      kind: HelmChart
+      metadata:
+        name: argocd
+        namespace: kube-system
+      spec:
+        repo: https://argoproj.github.io/argo-helm
+        chart: argo-cd
+        version: ${argocd_chart_version}
+        targetNamespace: argocd
+        createNamespace: true
+        valuesContent: |-
+          # Single user, no SSO or notifications: leave out what a small node does not need.
+          dex:
+            enabled: false
+          notifications:
+            enabled: false
+  # k3s retries until the Application CRD from the chart above exists.
+  - path: /var/lib/rancher/k3s/server/manifests/pulse-root.yaml
+    permissions: "0600"
+    content: |
+      apiVersion: argoproj.io/v1alpha1
+      kind: Application
+      metadata:
+        name: root
+        namespace: argocd
+      spec:
+        project: default
+        source:
+          repoURL: ${repo_url}
+          targetRevision: main
+          path: deploy/argocd/apps
+        destination:
+          server: https://kubernetes.default.svc
+          namespace: argocd
+        syncPolicy:
+          automated: { prune: true, selfHeal: true }
+
+runcmd:
+  # Oracle's Ubuntu images reject everything but SSH in iptables, which also breaks pod networking.
+  # The security list (network.tf) is the firewall.
+  - iptables -D INPUT -j REJECT --reject-with icmp-host-prohibited || true
+  - iptables -D FORWARD -j REJECT --reject-with icmp-host-prohibited || true
+  - netfilter-persistent save || true
+  - curl -fsSL -o /tmp/k3s-install.sh "https://raw.githubusercontent.com/k3s-io/k3s/${replace(k3s_version, "+", "%2B")}/install.sh"
+  - INSTALL_K3S_VERSION="${k3s_version}" sh /tmp/k3s-install.sh --secrets-encryption

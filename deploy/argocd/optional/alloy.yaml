@@ -1,0 +1,25 @@
+# Ships metrics to Grafana Cloud Free. Optional: create the "grafana-cloud" Secret first (see
+# docs/operations.md), then `kubectl apply -f` this file or move it to ../apps.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: alloy
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    - repoURL: https://grafana.github.io/helm-charts
+      chart: alloy
+      targetRevision: 1.17.0
+      helm:
+        valueFiles: [$repo/deploy/monitoring/alloy-values.yaml]
+        fileParameters:
+          - name: alloy.configMap.content
+            path: $repo/deploy/monitoring/config.alloy
+    - repoURL: https://github.com/GuilhermeCosta-Tech/pulse
+      targetRevision: main
+      ref: repo
+  # Same namespace as the app, to reuse the pulse-admin Secret for scraping.
+  destination: { server: https://kubernetes.default.svc, namespace: pulse }
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }

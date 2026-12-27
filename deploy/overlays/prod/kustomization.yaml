@@ -1,0 +1,19 @@
+# Production: signed image from GHCR, CloudNativePG with backups, TLS from Let's Encrypt.
+# Before the first deploy, replace every value marked CHANGE-ME (docs/operations.md).
+# Secrets are created by scripts/prod-secrets.sh; nothing secret is in git.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: pulse
+
+resources:
+  - ../../base
+  - database.yaml
+  - networkpolicy-operator.yaml
+  - ingress.yaml
+
+images:
+  - name: ghcr.io/guilhermecosta-tech/pulse
+    # Immutable tag from the CI summary. Releasing = changing this line in a pull request.
+    # Images built before the admin login existed have an open API: never deploy those.
+    newTag: sha-CHANGE-ME

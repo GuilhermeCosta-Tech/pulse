@@ -13,6 +13,7 @@ NETWORK="$RUN_ID"
 DB="$RUN_ID-db"
 APP="$RUN_ID-app"
 DB_PASSWORD="$(openssl rand -hex 16)" # throwaway, generated per run
+ADMIN_PASSWORD="$(openssl rand -hex 16)"
 
 cleanup() {
   docker rm -f "$APP" "$DB" >/dev/null 2>&1 || true
@@ -48,6 +49,7 @@ docker run -d --name "$APP" --network "$NETWORK" -p 127.0.0.1::8080 \
   --memory 512m \
   -e PULSE_DB_URL="jdbc:postgresql://$DB:5432/pulse" \
   -e PULSE_DB_USER=pulse -e PULSE_DB_PASSWORD="$DB_PASSWORD" \
+  -e PULSE_ADMIN_PASSWORD="$ADMIN_PASSWORD" \
   "$IMAGE" >/dev/null
 PORT="$(docker port "$APP" 8080/tcp | head -1 | cut -d: -f2)"
 BASE="http://127.0.0.1:$PORT"
@@ -63,7 +65,9 @@ echo "    ready in $(( $(date +%s) - started )) s"
 echo "==> Checking endpoints"
 curl -sf "$BASE/actuator/health/liveness" | grep -q '"UP"' || fail "liveness not UP"
 curl -sf "$BASE/" | grep -q 'Pulse status' || fail "status page not served"
-code="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/monitors" \
+code="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/monitors")"
+[[ "$code" == "401" ]] || fail "GET /api/monitors without credentials returned $code"
+code="$(curl -s -o /dev/null -w '%{http_code}' -u "admin:$ADMIN_PASSWORD" -X POST "$BASE/api/monitors" \
   -H 'Content-Type: application/json' -d '{"name":"Smoke","url":"https://example.com"}')"
 [[ "$code" == "201" ]] || fail "POST /api/monitors returned $code"
 # The status snapshot is cached (15 s) and fed by async events, so the new monitor appears eventually.
