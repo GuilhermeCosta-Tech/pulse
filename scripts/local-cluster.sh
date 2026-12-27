@@ -111,7 +111,7 @@ test_api() {
       --post-data "{\"name\":\"In-cluster\",\"url\":\"https://example.com\"}" http://pulse/api/monitors | grep -q "In-cluster"
     echo API_OK'
   wait_for_pod_exit api-check
-  k -n "$NS" logs api-check | grep -q API_OK || { k -n "$NS" logs api-check; fail "API checks"; }
+  k -n "$NS" logs api-check | grep API_OK >/dev/null || { k -n "$NS" logs api-check; fail "API checks"; }
   k -n "$NS" delete pod api-check --wait=false >/dev/null
   echo "    2 replicas ready, page served, API requires credentials, monitor created"
 }

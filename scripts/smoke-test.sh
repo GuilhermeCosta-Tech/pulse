@@ -6,6 +6,8 @@
 #
 # Usage: scripts/smoke-test.sh <image>
 set -euo pipefail
+# Checks use 'grep ... >/dev/null', not 'grep -q': -q exits at the first match, and with pipefail
+# the command still writing to the pipe then fails the check.
 
 IMAGE="${1:?usage: $0 <image>}"
 RUN_ID="pulse-smoke-$$"
@@ -55,7 +57,7 @@ PORT="$(docker port "$APP" 8080/tcp | head -1 | cut -d: -f2)"
 BASE="http://127.0.0.1:$PORT"
 
 started=$(date +%s)
-until curl -sf "$BASE/actuator/health/readiness" | grep -q '"UP"'; do
+until curl -sf "$BASE/actuator/health/readiness" | grep '"UP"' >/dev/null; do
   [[ "$(docker inspect -f '{{.State.Running}}' "$APP")" == "true" ]] || fail "container exited during startup"
   (( $(date +%s) - started < 90 )) || fail "not ready within 90 s"
   sleep 1
@@ -63,8 +65,8 @@ done
 echo "    ready in $(( $(date +%s) - started )) s"
 
 echo "==> Checking endpoints"
-curl -sf "$BASE/actuator/health/liveness" | grep -q '"UP"' || fail "liveness not UP"
-curl -sf "$BASE/" | grep -q 'Pulse status' || fail "status page not served"
+curl -sf "$BASE/actuator/health/liveness" | grep '"UP"' >/dev/null || fail "liveness not UP"
+curl -sf "$BASE/" | grep 'Pulse status' >/dev/null || fail "status page not served"
 code="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/monitors")"
 [[ "$code" == "401" ]] || fail "GET /api/monitors without credentials returned $code"
 code="$(curl -s -o /dev/null -w '%{http_code}' -u "admin:$ADMIN_PASSWORD" -X POST "$BASE/api/monitors" \
@@ -72,18 +74,18 @@ code="$(curl -s -o /dev/null -w '%{http_code}' -u "admin:$ADMIN_PASSWORD" -X POS
 [[ "$code" == "201" ]] || fail "POST /api/monitors returned $code"
 # The status snapshot is cached (15 s) and fed by async events, so the new monitor appears eventually.
 deadline=$(( $(date +%s) + 30 ))
-until curl -sf "$BASE/api/status" | grep -q '"Smoke"'; do
+until curl -sf "$BASE/api/status" | grep '"Smoke"' >/dev/null; do
   (( $(date +%s) < deadline )) || fail "monitor missing from /api/status after 30 s"
   sleep 1
 done
-curl -sI "$BASE/" | grep -qi '^content-security-policy:' || fail "CSP header missing"
+curl -sI "$BASE/" | grep -i '^content-security-policy:' >/dev/null || fail "CSP header missing"
 
 echo "==> Graceful shutdown (SIGTERM)"
 stop_started=$(date +%s)
 docker stop --time 30 "$APP" >/dev/null
 stop_seconds=$(( $(date +%s) - stop_started ))
 (( stop_seconds < 25 )) || fail "shutdown took ${stop_seconds}s (grace period is 30 s)"
-docker logs "$APP" 2>&1 | grep -qi 'graceful shutdown complete' || fail "no graceful shutdown in logs"
+docker logs "$APP" 2>&1 | grep -i 'graceful shutdown complete' >/dev/null || fail "no graceful shutdown in logs"
 echo "    stopped in ${stop_seconds}s"
 
 echo "OK: $IMAGE passed the smoke test"

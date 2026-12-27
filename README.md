@@ -1,29 +1,32 @@
 # Pulse
 
-> Uptime and API health monitoring with a public status page — built as a lean, production-grade Java system, deployed to a real Kubernetes in CI and demoed live for **$0/month**.
+Pulse checks websites and APIs on a schedule, shows their uptime on a public status page, and sends a Telegram or Discord message when one goes down and when it recovers. An incident opens only after three failed checks in a row, so a single timeout does not alert anyone.
 
-Pulse probes HTTP endpoints on a schedule, tracks uptime, p95 latency and SLO error budgets, opens incidents after consecutive failures (with flap protection), and alerts via Telegram/Discord.
+![Status page with uptime, latency and error budget for each monitored site](docs/images/status.png)
 
-**Status:** feature-complete, with a [free live demo](#free-live-demo). The cloud deployment is written and validated but not applied — see [ADR-0011](docs/adr/0011-free-live-demo.md).
+<details>
+<summary>Admin page</summary>
 
-## Why this project
+![Admin page with the list of monitors and the form to add one](docs/images/admin.png)
 
-This is a portfolio project focused on *engineering decisions*, not feature count:
+</details>
 
-- **Modular monolith** with enforced module boundaries (Spring Modulith) instead of premature microservices.
-- **Reliable side effects** through a transactional outbox, idempotent consumers, and deduplicated notifications retried with exponential backoff.
-- **Concurrency** with Java 21 virtual threads, and work sharing across replicas via `FOR UPDATE SKIP LOCKED` instead of a global lock.
-- **Security by default**: SSRF protection for user-supplied URLs (blocks private ranges and the cloud metadata endpoint), and a public page with a strict CSP that never exposes monitored URLs.
-- **Read models that scale with data, not traffic**: hourly rollups for long-window availability and a cached status snapshot.
-- **A secure supply chain**: reproducible multi-arch images, smoke-tested under production constraints, scanned, signed keyless and shipped with an SBOM.
-- **Kubernetes done right and proven**: restricted Pod Security, zero-downtime rollouts verified under traffic, and NetworkPolicies as a second SSRF layer, tested with a control group on every PR.
-- **Infrastructure as code**: k3s on Oracle Cloud, GitOps with ArgoCD, Terraform, TLS and backups (designed and validated, not applied), plus metrics and tested alert rules.
+I run it from my own computer when I want to show it ([how](#free-live-demo)), so there is no permanent link. The Oracle Cloud deployment in this repository has never been applied; [ADR-0011](docs/adr/0011-free-live-demo.md) explains why.
 
-Each significant choice is recorded as an [Architecture Decision Record](docs/adr/).
+## What to look at
+
+- **Modules:** one Spring Boot application split into modules with Spring Modulith. A test fails if one module uses another's internals.
+- **Alerts:** a transactional outbox, so an alert is not lost if the app crashes or Telegram is down. Failed sends are retried with backoff.
+- **Scheduling:** replicas share the work with `FOR UPDATE SKIP LOCKED`, and probes run on virtual threads.
+- **SSRF protection:** users choose the URLs, so Pulse refuses private addresses and the cloud metadata endpoint. A Kubernetes NetworkPolicy blocks them again.
+- **Load:** a load test showed that page traffic could almost stop the probes. [ADR-0010](docs/adr/0010-overload-and-data-retention.md) has the numbers and the fix.
+- **CI:** each pull request is deployed to k3s, updated under traffic and checked for dropped requests. Images are scanned and signed.
+
+The reasons behind each choice are in the [decision records](docs/adr/).
 
 ## Architecture
 
-The production design:
+The production design. CI runs the app part on k3s; the Oracle, ArgoCD, TLS and backup parts have not run on a real server.
 
 ```mermaid
 flowchart LR
@@ -32,7 +35,7 @@ flowchart LR
     TG[Telegram / Discord]
     EXT[Monitored endpoints]
   end
-  subgraph OCI["Oracle Cloud Always Free — ARM VM 4 OCPU / 24 GB"]
+  subgraph OCI["Oracle Cloud ARM VM (designed, not applied)"]
     subgraph K3S["k3s"]
       TR[Traefik Ingress + cert-manager] --> APP
       subgraph APP["pulse (Spring Boot / Java 21) x2 replicas"]
@@ -168,7 +171,7 @@ cd app && ./mvnw verify   # unit + integration tests (PostgreSQL via Testcontain
 
 Without Docker, the tests use native PostgreSQL 18 binaries that Maven downloads.
 
-Highlights:
+What they cover:
 - **Module boundaries:** verified by a test.
 - **Probe claiming:** concurrent claimers never receive the same target.
 - **Event handling:** stale or reordered events are ignored, and 8 concurrent handlers open exactly one incident.
@@ -198,10 +201,10 @@ Highlights:
 - [x] **M4** – Container image + CI
 - [x] **M5a** – Kubernetes manifests, verified on local k3s and in CI
 - [x] **M5b** – Free live demo through a Cloudflare tunnel ([ADR-0011](docs/adr/0011-free-live-demo.md))
-- [ ] **Later** – Apply the cloud deployment (Terraform + k3s + ArgoCD + CloudNativePG + TLS, validated in CI) to a real server ([steps](docs/operations.md))
 - [x] **M6** – Admin login and pages, Discord, metrics, dashboard and alert rules
 - [x] **M7** – Load testing, tested failure modes, data retention, zero-downtime migrations, self-SLOs
-- [ ] **Later** – Multi-tenancy
+
+Not planned for now: running the cloud deployment on a real server ([steps](docs/operations.md)), and multi-tenancy.
 
 ## License
 
