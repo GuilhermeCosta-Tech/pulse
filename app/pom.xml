@@ -5,7 +5,7 @@
 	<parent>
 		<groupId>org.springframework.boot</groupId>
 		<artifactId>spring-boot-starter-parent</artifactId>
-		<version>4.2.0</version>
+		<version>4.2.1</version>
 		<relativePath/>
 	</parent>
 
@@ -26,7 +26,7 @@
 	<properties>
 		<java.version>21</java.version>
 		<spring-modulith.version>2.2.0</spring-modulith.version>
-		<wiremock.version>3.13.2</wiremock.version>
+		<wiremock.version>3.13.3</wiremock.version>
 
 		<!-- Container image (Jib). CI overrides image.revision with the commit SHA. -->
 		<jib-maven-plugin.version>3.5.4</jib-maven-plugin.version>
