@@ -1,6 +1,5 @@
 package dev.guilhermecosta.pulse.notifications.internal;
 
-import java.net.http.HttpClient;
 import java.time.Duration;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
@@ -8,7 +7,6 @@ import java.util.Map;
 
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClient.RequestHeadersSpec.ConvertibleClientHttpResponse;
 import org.springframework.web.client.RestClientException;
@@ -33,14 +31,10 @@ class TelegramNotifier implements Notifier {
 	private final String chatId;
 
 	TelegramNotifier(RestClient.Builder builder, NotificationsProperties.Telegram properties) {
-		// HTTP/1.1: a handful of small requests gain nothing from HTTP/2, and cleartext h2c upgrades of
-		// POSTs with a body get their stream reset by some servers/proxies.
-		var requestFactory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
-			.version(HttpClient.Version.HTTP_1_1)
-			.connectTimeout(Duration.ofSeconds(5))
-			.build());
-		requestFactory.setReadTimeout(Duration.ofSeconds(10));
-		this.rest = builder.clone().baseUrl(properties.apiBaseUrl().toString()).requestFactory(requestFactory).build();
+		this.rest = builder.clone()
+			.baseUrl(properties.apiBaseUrl().toString())
+			.requestFactory(NotifierHttp.requestFactory())
+			.build();
 		this.botToken = properties.botToken();
 		this.chatId = properties.chatId();
 	}

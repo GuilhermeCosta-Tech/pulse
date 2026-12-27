@@ -52,6 +52,38 @@ jobs:
             app/target/failsafe-reports/
           retention-days: 7
 
+  # Everything that cannot be deployed from CI is at least validated: production manifests against
+  # their schemas, alert rules against test scenarios, and the Terraform configuration.
+  infra:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TERRAFORM: hashicorp/terraform:1.17.3@sha256:6d6999dfef9c3b8c2e2b34bd13cd8c5f856b17565933d505c62add4893891a0f
+      KUBECONFORM: ghcr.io/yannh/kubeconform:v0.8.0@sha256:faffaf43f95aa6425306e1ab8d6fcad72acb9049158f38e574c085ea1ec0f64e
+      PROMETHEUS: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+      CRD_SCHEMAS: https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Kubernetes manifests
+        run: |
+          mkdir -p /tmp/manifests
+          kubectl kustomize deploy/overlays/local > /tmp/manifests/local.yaml
+          kubectl kustomize deploy/overlays/prod > /tmp/manifests/prod.yaml
+          docker run --rm -v /tmp/manifests:/manifests:ro -v "$PWD/deploy/argocd:/argocd:ro" "$KUBECONFORM" \
+            -strict -summary -kubernetes-version 1.35.0 \
+            -schema-location default -schema-location "$CRD_SCHEMAS" /manifests /argocd
+
+      - name: Alert rules
+        run: docker run --rm -v "$PWD/deploy/monitoring:/rules:ro" --entrypoint promtool "$PROMETHEUS" test rules /rules/alerts_test.yaml
+
+      - name: Terraform
+        run: |
+          tf() { docker run --rm -v "$PWD/infra/terraform:/infra" -w /infra "$TERRAFORM" "$@"; }
+          tf fmt -check -diff
+          tf init -backend=false -input=false -lockfile=readonly
+          tf validate
+
   # Every PR builds the real (distroless) image and proves it runs and has no fixable
   # HIGH/CRITICAL vulnerabilities before anything is published.
   image:
@@ -117,7 +149,7 @@ jobs:
 
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: image
+    needs: [image, infra]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

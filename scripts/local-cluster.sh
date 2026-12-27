@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deploys Pulse to a local Kubernetes cluster and verifies its production properties.
 #
-#   scripts/local-cluster.sh up     build the image, create the DB secret, apply deploy/overlays/local
+#   scripts/local-cluster.sh up     build the image, create the secrets, apply deploy/overlays/local
 #   scripts/local-cluster.sh test   API/page checks, zero-downtime rollout, NetworkPolicy egress rules
 #   scripts/local-cluster.sh down   delete the pulse namespace
 #
@@ -43,6 +43,9 @@ deploy() {
     k -n "$NS" create secret generic pulse-db-app \
       --from-literal=host=pulse-db-rw --from-literal=dbname=pulse --from-literal=username=pulse \
       --from-literal=password="$(openssl rand -hex 24)" >/dev/null
+  fi
+  if ! k -n "$NS" get secret pulse-admin >/dev/null 2>&1; then
+    k -n "$NS" create secret generic pulse-admin --from-literal=password="$(openssl rand -hex 24)" >/dev/null
   fi
 
   log "Applying deploy/overlays/local"
@@ -96,17 +99,21 @@ test_api() {
   local ready
   ready="$(k -n "$NS" get deployment pulse -o jsonpath='{.status.readyReplicas}')"
   [[ "$ready" == "2" ]] || fail "expected 2 ready replicas, got '$ready'"
-  run_probe_pod api-check '{}' '
+  local auth # the pod gets the header, not the password: busybox wget has no --user option
+  auth="Basic $(printf 'admin:%s' "$(k -n "$NS" get secret pulse-admin -o jsonpath='{.data.password}' | base64 -d)" \
+    | base64 | tr -d '\n')"
+  run_probe_pod api-check '{}' "AUTH='$auth'"'
     set -e
     wget -qO- http://pulse/actuator/health/readiness | grep -q "\"UP\""
     wget -qO- http://pulse/ | grep -q "Pulse status"
-    wget -qO- --header "Content-Type: application/json" \
+    if wget -qO- http://pulse/api/monitors; then echo "API is open without credentials"; exit 1; fi
+    wget -qO- --header "Content-Type: application/json" --header "Authorization: $AUTH" \
       --post-data "{\"name\":\"In-cluster\",\"url\":\"https://example.com\"}" http://pulse/api/monitors | grep -q "In-cluster"
     echo API_OK'
   wait_for_pod_exit api-check
   k -n "$NS" logs api-check | grep -q API_OK || { k -n "$NS" logs api-check; fail "API checks"; }
   k -n "$NS" delete pod api-check --wait=false >/dev/null
-  echo "    2 replicas ready, page served, monitor created"
+  echo "    2 replicas ready, page served, API requires credentials, monitor created"
 }
 
 test_zero_downtime() {

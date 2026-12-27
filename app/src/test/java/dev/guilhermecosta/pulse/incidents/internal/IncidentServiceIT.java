@@ -19,6 +19,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 
+import dev.guilhermecosta.pulse.TestDatabase;
 import dev.guilhermecosta.pulse.TestcontainersConfiguration;
 import dev.guilhermecosta.pulse.incidents.IncidentOpened;
 import dev.guilhermecosta.pulse.incidents.IncidentResolved;
@@ -52,7 +53,7 @@ class IncidentServiceIT {
 
 	@BeforeEach
 	void setUp() {
-		jdbc.sql("TRUNCATE incident, incident_monitor_state").update();
+		TestDatabase.clear(jdbc);
 		monitorId = UUID.randomUUID();
 	}
 

@@ -10,11 +10,11 @@
 
 ```mermaid
 flowchart LR
-  Admin[Admin - GitHub OAuth] --> Pulse
+  Admin[Administrator - HTTP Basic] --> Pulse
   Visitor[Public visitor] --> Pulse
   Pulse[Pulse] -->|HTTP probes| Targets[Monitored endpoints]
   Pulse -->|alerts| Chat[Telegram / Discord]
-  Pulse -->|OTLP| Grafana[Grafana Cloud]
+  Pulse -->|metrics| Grafana[Grafana Cloud]
 ```
 
 ## Modules
@@ -90,9 +90,13 @@ sequenceDiagram
 
 Details and residual risks are in [ADR-0005](adr/0005-reliable-incident-alerting.md).
 
+## Access
+
+Everything is private except the status page, its assets and the health probes. One administrator signs in with HTTP Basic, without server-side sessions ([ADR-0009](adr/0009-admin-authentication.md)).
+
 ## Status page
 
-`GET /` (HTML) and `GET /api/status` (JSON) serve the same snapshot. It is assembled by a pure function from the `probing` and `incidents` query APIs and cached for 15 s, so database load does not depend on page traffic.
+`GET /` (HTML) and `GET /api/status` (JSON) serve the same snapshot. It is assembled by a pure function from the `probing` and `incidents` query APIs and rendered once per 15 s, so neither database nor CPU load depends on page traffic ([ADR-0010](adr/0010-overload-and-data-retention.md)). If the database is down, the last snapshot is served.
 
 | Metric | Source |
 |---|---|
@@ -108,8 +112,8 @@ Only monitor names are public; URLs never appear. The page has no third-party or
 |---|---|---|
 | `monitor` | monitors | URL, method, expected status, interval, timeout, enabled; optimistic locking via `version` |
 | `probe_target` | probing | Event-fed copy of monitors + `next_probe_at` + health state (consecutive failures, failing since); tombstones for deleted monitors |
-| `check_result` | probing | One row per probe. *Planned:* daily partitions + retention once load tests justify it (M7) |
-| `check_rollup_hourly` | probing | Probes, successes and latency sum per monitor per UTC hour; long-window availability |
+| `check_result` | probing | One row per probe, kept 7 days |
+| `check_rollup_hourly` | probing | Probes, successes and latency sum per monitor per UTC hour, kept 100 days; long-window availability |
 | `incident` | incidents | `OPEN` → `RESOLVED` (`RECOVERED` / `MONITOR_DELETED`); partial unique index = at most one open per monitor |
 | `incident_monitor_state` | incidents | Newest observation applied per monitor; discards stale events, serializes handlers |
 | `notification_delivery` | notifications | Per (incident, transition, channel): status, attempts, backoff, lease |
@@ -125,7 +129,7 @@ flowchart LR
   V --> I[image: Jib build → smoke test → Trivy]
   I -->|merge to main| P[publish: multi-arch push to GHCR]
   P --> S[cosign keyless sign + SBOM attestation]
-  S -.M5.-> A[ArgoCD deploys by immutable tag]
+  S -.-> A[ArgoCD deploys by immutable tag]
 ```
 
 See [ADR-0007](adr/0007-container-image.md).
@@ -137,7 +141,7 @@ deploy/
 ├── base/                 # app: Deployment (2 replicas), Service, PDB, NetworkPolicies, restricted namespace
 └── overlays/
     ├── local/            # pulse:local image + Postgres StatefulSet (Docker Hub) with the CloudNativePG contract
-    └── prod/             # (M5b) ghcr.io image by sha tag + CloudNativePG Cluster + Ingress/TLS
+    └── prod/             # ghcr.io image by sha tag + CloudNativePG Cluster with backups + Ingress/TLS
 ```
 
 The app depends on a **database contract**, not on a database implementation:
@@ -147,6 +151,8 @@ The app depends on a **database contract**, not on a database implementation:
 
 CloudNativePG provides exactly this in production; locally, a StatefulSet mimics it. See [ADR-0008](adr/0008-kubernetes-deployment.md).
 
-Target (M5b): a single-node k3s cluster on an Oracle Cloud Always Free ARM VM (4 OCPU / 24 GB), provisioned with Terraform. Platform add-ons (cert-manager, CloudNativePG, Sealed Secrets, Grafana Alloy) and the app are reconciled by ArgoCD from `deploy/`.
+`deploy/argocd` holds the ArgoCD applications, `deploy/monitoring` the dashboard and alert rules, `infra/terraform` the server. How to deploy, release and recover: [operations.md](operations.md).
+
+Target: a single-node k3s cluster on an Oracle Cloud Always Free ARM VM (4 OCPU / 24 GB), provisioned with Terraform. Platform add-ons (cert-manager, CloudNativePG, optionally Grafana Alloy) and the app are reconciled by ArgoCD from `deploy/`.
 
 See the [ADRs](adr/) for the reasoning behind each choice.

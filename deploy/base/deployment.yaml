@@ -60,13 +60,20 @@ spec:
             - name: PULSE_DB_PASSWORD
               valueFrom:
                 secretKeyRef: { name: pulse-db-app, key: password }
-            # Telegram is optional: without this Secret, alerts go to the log.
+            # Required: without it every replica would generate its own random password.
+            - name: PULSE_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: pulse-admin, key: password }
+            # Chat channels are optional: without any, alerts go to the log.
             - name: PULSE_NOTIFICATIONS_TELEGRAM_BOT_TOKEN
               valueFrom:
                 secretKeyRef: { name: pulse-telegram, key: bot-token, optional: true }
             - name: PULSE_NOTIFICATIONS_TELEGRAM_CHAT_ID
               valueFrom:
                 secretKeyRef: { name: pulse-telegram, key: chat-id, optional: true }
+            - name: PULSE_NOTIFICATIONS_DISCORD_WEBHOOK_URL
+              valueFrom:
+                secretKeyRef: { name: pulse-discord, key: webhook-url, optional: true }
           resources:
             requests:
               cpu: 100m

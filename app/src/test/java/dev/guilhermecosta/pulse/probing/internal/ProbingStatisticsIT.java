@@ -14,6 +14,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
+import dev.guilhermecosta.pulse.TestDatabase;
 import dev.guilhermecosta.pulse.TestcontainersConfiguration;
 import dev.guilhermecosta.pulse.monitors.MonitorDeleted;
 import dev.guilhermecosta.pulse.monitors.MonitorUpserted;
@@ -44,7 +45,7 @@ class ProbingStatisticsIT {
 
 	@BeforeEach
 	void setUp() {
-		jdbc.sql("TRUNCATE probe_target, check_result, check_rollup_hourly").update();
+		TestDatabase.clear(jdbc);
 		api = UUID.randomUUID();
 		targets.upsert(target(api, "API", true), DAY1);
 	}

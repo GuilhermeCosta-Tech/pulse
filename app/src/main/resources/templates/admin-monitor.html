@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Edit monitor · Pulse admin</title>
+  <link rel="stylesheet" th:href="@{/css/status.css}">
+  <link rel="stylesheet" th:href="@{/css/admin.css}">
+</head>
+<body>
+<main>
+  <header class="admin-head">
+    <h1>Edit monitor</h1>
+    <a th:href="@{/admin}">All monitors</a>
+  </header>
+  <section class="panel">
+    <form th:fragment="form(submit)" class="monitor-form" method="post" th:action="@{${action}}">
+      <ul class="errors" role="alert" th:unless="${errors.isEmpty()}">
+        <li th:each="e : ${errors}" th:text="${e}">error</li>
+      </ul>
+      <input type="hidden" name="version" th:if="${form.version() != null}" th:value="${form.version()}">
+      <label class="wide">Name
+        <input name="name" required maxlength="100" th:value="${form.name()}">
+      </label>
+      <label class="wide">URL
+        <input name="url" type="url" required maxlength="2048" th:value="${form.url()}">
+      </label>
+      <label>Method
+        <select name="method">
+          <option th:each="m : ${methods}" th:value="${m}"
+                  th:text="${m}" th:selected="${m == form.method()}">GET</option>
+        </select>
+      </label>
+      <label>Expected status
+        <input name="expectedStatus" type="number" min="100" max="599" required th:value="${form.expectedStatus()}">
+      </label>
+      <label>Interval (seconds)
+        <input name="intervalSeconds" type="number" min="10" max="86400" required th:value="${form.intervalSeconds()}">
+      </label>
+      <label>Timeout (ms)
+        <input name="timeoutMs" type="number" min="100" max="30000" required th:value="${form.timeoutMs()}">
+      </label>
+      <label class="wide check">
+        <!-- An unchecked box is not submitted; the "_" marker makes it bind as false. -->
+        <input type="hidden" name="_enabled" value="on">
+        <input name="enabled" type="checkbox" value="true" th:checked="${form.enabled()}"> Active
+      </label>
+      <button type="submit" th:text="${submit} ?: 'Save'">Save</button>
+    </form>
+  </section>
+</main>
+</body>
+</html>

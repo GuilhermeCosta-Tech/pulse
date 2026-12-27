@@ -32,6 +32,7 @@ import org.springframework.web.client.RestClient;
 import com.github.tomakehurst.wiremock.WireMockServer;
 
 import dev.guilhermecosta.pulse.MutableClock;
+import dev.guilhermecosta.pulse.TestDatabase;
 import dev.guilhermecosta.pulse.TestcontainersConfiguration;
 import dev.guilhermecosta.pulse.notifications.internal.Alert.Transition;
 import dev.guilhermecosta.pulse.notifications.internal.DeliveryService.Result;
@@ -85,7 +86,7 @@ class DeliveryServiceIT {
 	@BeforeEach
 	void setUp() {
 		telegram.resetAll();
-		jdbc.sql("TRUNCATE notification_delivery").update();
+		TestDatabase.clear(jdbc);
 		notifier = notifierFor(URI.create(telegram.baseUrl()));
 		alert = new Alert(UUID.randomUUID(), Transition.OPENED, "API", "https://api.example.com",
 				clock.instant().minusSeconds(120), clock.instant(), "TIMEOUT", "no response within 1000 ms");
@@ -174,6 +175,30 @@ class DeliveryServiceIT {
 		}
 
 		telegram.verify(1, postRequestedFor(anyUrl()));
+	}
+
+	@Test
+	void takesOverADeliveryWhoseWorkerDied() {
+		telegram.stubFor(post(anyUrl()).willReturn(okJson("{\"ok\": true}")));
+		// A replica claimed the delivery and crashed before sending: the row is stuck in SENDING.
+		jdbc.sql("""
+				INSERT INTO notification_delivery (incident_id, transition, channel, status, attempts,
+				                                   next_attempt_at, lease_until, created_at)
+				VALUES (:id, 'OPENED', 'telegram', 'SENDING', 1, :now, :lease, :now)
+				""")
+			.param("id", alert.incidentId())
+			.param("now", clock.instant().atOffset(java.time.ZoneOffset.UTC))
+			.param("lease", clock.instant().plusSeconds(30).atOffset(java.time.ZoneOffset.UTC))
+			.update();
+
+		assertThat(deliveries.deliver(alert, notifier)).as("lease still valid").isEqualTo(Result.RETRY_LATER);
+		telegram.verify(0, postRequestedFor(anyUrl()));
+
+		clock.advance(Duration.ofSeconds(31));
+
+		assertThat(deliveries.deliver(alert, notifier)).isEqualTo(Result.DONE);
+		telegram.verify(1, postRequestedFor(anyUrl()));
+		assertThat(status()).isEqualTo("SENT");
 	}
 
 	@Test

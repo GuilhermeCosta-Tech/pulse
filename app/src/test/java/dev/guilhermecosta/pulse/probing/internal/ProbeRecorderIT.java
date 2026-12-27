@@ -15,6 +15,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 
+import dev.guilhermecosta.pulse.TestDatabase;
 import dev.guilhermecosta.pulse.TestcontainersConfiguration;
 import dev.guilhermecosta.pulse.monitors.MonitorDeleted;
 import dev.guilhermecosta.pulse.monitors.MonitorUpserted;
@@ -46,7 +47,7 @@ class ProbeRecorderIT {
 
 	@BeforeEach
 	void setUp() {
-		jdbc.sql("TRUNCATE probe_target, check_result").update();
+		TestDatabase.clear(jdbc);
 		monitorId = UUID.randomUUID();
 		targets.upsert(new MonitorUpserted(monitorId, "API", "https://api.example.com", ProbeMethod.GET, 200, 60,
 				1_000, true, 0), T0);

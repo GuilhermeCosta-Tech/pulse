@@ -1,5 +1,6 @@
 package dev.guilhermecosta.pulse.notifications.internal;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import org.slf4j.Logger;
@@ -13,15 +14,22 @@ class NotificationsConfiguration {
 
 	private static final Logger log = LoggerFactory.getLogger(NotificationsConfiguration.class);
 
-	/** Active channels: Telegram when configured, otherwise the log, so alerts are never silently dropped. */
+	/** Every configured channel, or the log when there is none, so alerts are never silently dropped. */
 	@Bean
 	List<Notifier> notifiers(NotificationsProperties properties) {
+		var notifiers = new ArrayList<Notifier>();
 		if (properties.telegram().isConfigured()) {
-			log.info("Notifications enabled: telegram");
-			return List.of(new TelegramNotifier(RestClient.builder(), properties.telegram()));
+			notifiers.add(new TelegramNotifier(RestClient.builder(), properties.telegram()));
 		}
-		log.info("No notification channel configured; alerts will be logged");
-		return List.of(new LoggingNotifier());
+		if (properties.discord().isConfigured()) {
+			notifiers.add(new DiscordNotifier(RestClient.builder(), properties.discord()));
+		}
+		if (notifiers.isEmpty()) {
+			log.info("No notification channel configured; alerts will be logged");
+			return List.of(new LoggingNotifier());
+		}
+		log.info("Notifications enabled: {}", notifiers.stream().map(Notifier::channel).toList());
+		return List.copyOf(notifiers);
 	}
 
 }

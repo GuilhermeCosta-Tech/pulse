@@ -21,11 +21,12 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.client.RestClient;
 
+import dev.guilhermecosta.pulse.TestAdmin;
 import dev.guilhermecosta.pulse.TestcontainersConfiguration;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
 		properties = "pulse.probing.enabled=false")
-@Import(TestcontainersConfiguration.class)
+@Import({ TestcontainersConfiguration.class, TestAdmin.class })
 class MonitorApiIT {
 
 	private static final ParameterizedTypeReference<Map<String, Object>> JSON = new ParameterizedTypeReference<>() {
@@ -38,8 +39,7 @@ class MonitorApiIT {
 
 	@BeforeEach
 	void setUp() {
-		http = RestClient.builder()
-			.baseUrl("http://localhost:" + port)
+		http = TestAdmin.http(port)
 			.defaultStatusHandler(HttpStatusCode::isError, (request, response) -> {
 				// Let tests assert on error responses instead of throwing.
 			})

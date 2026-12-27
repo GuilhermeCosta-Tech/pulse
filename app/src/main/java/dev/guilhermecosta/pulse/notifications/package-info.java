@@ -1,5 +1,5 @@
 /**
- * Notifications: tells humans about incidents (Telegram, or the log when no channel is configured).
+ * Notifications: tells humans about incidents (Telegram and Discord, or the log when no channel is configured).
  *
  * <p>Delivery is idempotent per incident transition and channel, retried with exponential backoff,
  * and safe to run on several replicas at once. Consumes

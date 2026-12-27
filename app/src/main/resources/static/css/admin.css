@@ -1,0 +1,30 @@
+/* Admin pages; colors and base elements come from status.css. */
+.admin-head { display: flex; justify-content: space-between; align-items: baseline; }
+
+.table-wrap { overflow-x: auto; margin-bottom: 32px; }
+table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--border); }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+th { font-size: .8rem; color: var(--muted); }
+td.url { word-break: break-all; }
+td.actions { text-align: right; white-space: nowrap; }
+td.actions form { display: inline; margin-left: 12px; }
+
+.panel { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 20px; }
+.monitor-form { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; margin-top: 12px; }
+.monitor-form .wide, .monitor-form .errors { grid-column: 1 / -1; }
+.monitor-form label { display: grid; gap: 4px; font-size: .85rem; color: var(--muted); }
+.monitor-form label.check { display: flex; align-items: center; gap: 8px; }
+.monitor-form input:not([type=checkbox]), .monitor-form select {
+  width: 100%; padding: 8px 10px; font: inherit; color: var(--text);
+  background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
+}
+.errors { margin: 0; padding: 10px 14px 10px 30px; border: 1px solid var(--bad); border-radius: 6px; }
+
+button {
+  justify-self: start; padding: 8px 16px; font: inherit; font-weight: 600; cursor: pointer;
+  color: var(--card); background: var(--text); border: 0; border-radius: 6px;
+}
+button.danger { padding: 0; color: var(--bad); background: none; font-weight: 400; text-decoration: underline; }
+:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; }
+
+@media (max-width: 560px) { .monitor-form { grid-template-columns: 1fr; } }

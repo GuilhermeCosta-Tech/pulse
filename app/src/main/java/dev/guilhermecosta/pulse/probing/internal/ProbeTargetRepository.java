@@ -93,7 +93,7 @@ class ProbeTargetRepository {
 	List<ProbeTarget> claimDue(Instant now, int limit) {
 		return jdbc.sql("""
 				WITH due AS (
-				    SELECT monitor_id
+				    SELECT monitor_id, next_probe_at AS due_at
 				    FROM probe_target
 				    WHERE enabled AND NOT deleted AND next_probe_at <= :now
 				    ORDER BY next_probe_at
@@ -104,13 +104,13 @@ class ProbeTargetRepository {
 				SET next_probe_at = CAST(:now AS TIMESTAMPTZ) + make_interval(secs => t.interval_seconds)
 				FROM due
 				WHERE t.monitor_id = due.monitor_id
-				RETURNING t.monitor_id, t.url, t.method, t.expected_status, t.timeout_ms
+				RETURNING t.monitor_id, t.url, t.method, t.expected_status, t.timeout_ms, due.due_at
 				""")
 			.param("now", utc(now))
 			.param("limit", limit)
 			.query((rs, i) -> new ProbeTarget(rs.getObject("monitor_id", UUID.class), rs.getString("url"),
 					ProbeMethod.valueOf(rs.getString("method")), rs.getInt("expected_status"),
-					rs.getInt("timeout_ms")))
+					rs.getInt("timeout_ms"), instant(rs.getObject("due_at", OffsetDateTime.class))))
 			.list();
 	}
 

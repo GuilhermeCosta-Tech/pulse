@@ -1,0 +1,66 @@
+# Creates the Service pulse-db-rw and the Secret pulse-db-app the app expects (see base).
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: pulse-db
+  annotations:
+    # Removing this file from git must not delete the database.
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  instances: 1 # one node: a replica on the same disk would add load, not availability
+  imageName: ghcr.io/cloudnative-pg/postgresql:18
+  storage:
+    size: 20Gi
+  bootstrap:
+    initdb:
+      database: pulse
+      owner: pulse
+  resources:
+    requests: { cpu: 200m, memory: 512Mi }
+    limits: { memory: 1Gi }
+  postgresql:
+    parameters:
+      shared_buffers: 256MB
+      max_connections: "50" # 2 replicas x 10 connections, one more pod during rollouts
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: pulse-backups
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: pulse-backups
+spec:
+  retentionPolicy: 14d
+  configuration:
+    destinationPath: s3://pulse-backups/
+    endpointURL: https://CHANGE-ME.compat.objectstorage.CHANGE-ME.oraclecloud.com # terraform output backup_endpoint
+    s3Credentials:
+      accessKeyId: { name: pulse-backup-s3, key: ACCESS_KEY_ID }
+      secretAccessKey: { name: pulse-backup-s3, key: ACCESS_SECRET_KEY }
+      region: { name: pulse-backup-s3, key: REGION }
+    wal:
+      compression: gzip
+    data:
+      compression: gzip
+  instanceSidecarConfiguration:
+    env:
+      # OCI's S3 API rejects the checksum trailers newer AWS SDKs send by default.
+      - { name: AWS_REQUEST_CHECKSUM_CALCULATION, value: when_required }
+      - { name: AWS_RESPONSE_CHECKSUM_VALIDATION, value: when_required }
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: pulse-db-daily
+spec:
+  schedule: "0 0 3 * * *" # six fields: seconds first. 03:00 UTC
+  immediate: true
+  backupOwnerReference: self
+  cluster:
+    name: pulse-db
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
