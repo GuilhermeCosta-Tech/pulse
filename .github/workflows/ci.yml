@@ -119,6 +119,7 @@ jobs:
           -v "$PWD/app/target:/work:ro"
           -v trivy-cache:/root/.cache
           "$TRIVY" image --input /work/jib-image.tar
+          --db-repository ghcr.io/aquasecurity/trivy-db:2
           --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress
 
       # Deploy the same image to a real k3s (same version as production) and verify the
