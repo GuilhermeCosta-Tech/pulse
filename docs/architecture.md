@@ -153,6 +153,8 @@ CloudNativePG provides exactly this in production; locally, a StatefulSet mimics
 
 `deploy/argocd` holds the ArgoCD applications, `deploy/monitoring` the dashboard and alert rules, `infra/terraform` the server. How to deploy, release and recover: [operations.md](operations.md).
 
-Target: a single-node k3s cluster on an Oracle Cloud Always Free ARM VM (4 OCPU / 24 GB), provisioned with Terraform. Platform add-ons (cert-manager, CloudNativePG, optionally Grafana Alloy) and the app are reconciled by ArgoCD from `deploy/`.
+For the free demo, `compose.demo.yaml` runs the same image behind a Cloudflare tunnel ([ADR-0011](adr/0011-free-live-demo.md)).
+
+Target (not applied): a single-node k3s cluster on an Oracle Cloud Always Free ARM VM (4 OCPU / 24 GB), provisioned with Terraform. Platform add-ons (cert-manager, CloudNativePG, optionally Grafana Alloy) and the app are reconciled by ArgoCD from `deploy/`.
 
 See the [ADRs](adr/) for the reasoning behind each choice.

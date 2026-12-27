@@ -1,6 +1,6 @@
 # ADR-0002: k3s on Oracle Cloud Always Free instead of managed Kubernetes
 
-- **Status:** Accepted
+- **Status:** Accepted as the production design; not applied, see [ADR-0011](0011-free-live-demo.md)
 - **Date:** 2026-12-07
 
 ## Context
