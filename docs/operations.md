@@ -1,5 +1,24 @@
 # Operations
 
+## Free live demo
+
+Needs only Docker. The demo is online while the computer is on and awake.
+
+1. Create a file named `.env` next to `compose.demo.yaml` (git ignores it) with two long random values:
+   ```
+   DEMO_DB_PASSWORD=...
+   PULSE_ADMIN_PASSWORD=...
+   ```
+   Optional: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `DISCORD_WEBHOOK_URL`.
+2. Start it, then read the public address from the log:
+   ```bash
+   docker compose -f compose.demo.yaml --profile public up -d
+   docker compose -f compose.demo.yaml logs tunnel
+   ```
+3. Stop it with `docker compose -f compose.demo.yaml --profile public down`. Data is kept; the next start gets a new address.
+
+To update, change the image tag in `compose.demo.yaml` to the one in the CI summary. PostgreSQL applies `DEMO_DB_PASSWORD` only on the first start, so do not change it later.
+
 ## First production deployment
 
 Status: this configuration is validated (schemas, `terraform validate`), but it has **not been applied to a real cloud account yet**. Expect to adjust details on the first run.

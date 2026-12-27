@@ -1,0 +1,61 @@
+# A live demo at no cost: the published image on your own computer, reachable through a Cloudflare
+# quick tunnel (no account, domain or open router port). Online only while this computer is on.
+#
+#   docker compose -f compose.demo.yaml up -d                      only http://localhost:8080
+#   docker compose -f compose.demo.yaml --profile public up -d     also public; the address is in:
+#   docker compose -f compose.demo.yaml logs tunnel
+#   docker compose -f compose.demo.yaml --profile public down      stop (data is kept)
+#
+# Needs a git-ignored .env file with DEMO_DB_PASSWORD and PULSE_ADMIN_PASSWORD (docs/operations.md).
+name: pulse-demo
+
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: pulse
+      POSTGRES_USER: pulse
+      POSTGRES_PASSWORD: ${DEMO_DB_PASSWORD:?set it in .env}
+    volumes:
+      - db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pulse -d pulse -h 127.0.0.1"]
+      interval: 3s
+      retries: 20
+
+  app:
+    image: ghcr.io/guilhermecosta-tech/pulse:sha-cb80ea6
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      PULSE_DB_URL: jdbc:postgresql://db:5432/pulse
+      PULSE_DB_USER: pulse
+      PULSE_DB_PASSWORD: ${DEMO_DB_PASSWORD:?set it in .env}
+      # Required: the admin area is reachable from the internet through the tunnel.
+      PULSE_ADMIN_PASSWORD: ${PULSE_ADMIN_PASSWORD:?set it in .env}
+      PULSE_NOTIFICATIONS_TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      PULSE_NOTIFICATIONS_TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      PULSE_NOTIFICATIONS_DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
+    ports:
+      - "127.0.0.1:8080:8080"
+    # Same restrictions as in Kubernetes.
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+
+  tunnel:
+    profiles: [public]
+    image: cloudflare/cloudflared:2026.12.2
+    restart: unless-stopped
+    depends_on: [app]
+    command: tunnel --no-autoupdate --url http://app:8080
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  db:

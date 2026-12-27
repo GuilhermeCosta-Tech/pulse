@@ -1,10 +1,10 @@
 # Pulse
 
-> Uptime and API health monitoring with a public status page — built as a lean, production-grade Java system that runs on a **$0/month** Kubernetes cluster.
+> Uptime and API health monitoring with a public status page — built as a lean, production-grade Java system, deployed to a real Kubernetes in CI and demoed live for **$0/month**.
 
 Pulse probes HTTP endpoints on a schedule, tracks uptime, p95 latency and SLO error budgets, opens incidents after consecutive failures (with flap protection), and alerts via Telegram/Discord.
 
-**Status:** the application is feature-complete; the cloud deployment is written and validated but not applied yet — see [Roadmap](#roadmap).
+**Status:** feature-complete, with a [free live demo](#free-live-demo). The cloud deployment is written and validated but not applied — see [ADR-0011](docs/adr/0011-free-live-demo.md).
 
 ## Why this project
 
@@ -17,11 +17,13 @@ This is a portfolio project focused on *engineering decisions*, not feature coun
 - **Read models that scale with data, not traffic**: hourly rollups for long-window availability and a cached status snapshot.
 - **A secure supply chain**: reproducible multi-arch images, smoke-tested under production constraints, scanned, signed keyless and shipped with an SBOM.
 - **Kubernetes done right and proven**: restricted Pod Security, zero-downtime rollouts verified under traffic, and NetworkPolicies as a second SSRF layer, tested with a control group on every PR.
-- **Real infrastructure at zero cost**: k3s on Oracle Cloud Always Free, GitOps with ArgoCD, Terraform, TLS, and observability.
+- **Infrastructure as code**: k3s on Oracle Cloud, GitOps with ArgoCD, Terraform, TLS and backups (designed and validated, not applied), plus metrics and tested alert rules.
 
 Each significant choice is recorded as an [Architecture Decision Record](docs/adr/).
 
 ## Architecture
+
+The production design:
 
 ```mermaid
 flowchart LR
@@ -79,6 +81,15 @@ cd app && ./mvnw spring-boot:run
 New to the code? Start with the [guided tour](docs/guide.md).
 
 To probe services on your own machine (e.g. `http://localhost:3000`), start with `PULSE_PROBING_ALLOW_PRIVATE_TARGETS=true`. Never enable this in a deployed environment.
+
+### Free live demo
+
+Runs the published image on your computer and gives it a public HTTPS address through a Cloudflare tunnel. Setup: [docs/operations.md](docs/operations.md#free-live-demo).
+
+```bash
+docker compose -f compose.demo.yaml --profile public up -d
+docker compose -f compose.demo.yaml logs tunnel     # shows the https://....trycloudflare.com address
+```
 
 ### Telegram and Discord alerts
 
@@ -186,7 +197,8 @@ Highlights:
 - [x] **M3** – Public status page (uptime, p95, error budget)
 - [x] **M4** – Container image + CI
 - [x] **M5a** – Kubernetes manifests, verified on local k3s and in CI
-- [ ] **M5b** – Oracle Cloud via Terraform + k3s + ArgoCD + CloudNativePG + TLS: written and validated in CI; **the first real deployment is pending** ([steps](docs/operations.md))
+- [x] **M5b** – Free live demo through a Cloudflare tunnel ([ADR-0011](docs/adr/0011-free-live-demo.md))
+- [ ] **Later** – Apply the cloud deployment (Terraform + k3s + ArgoCD + CloudNativePG + TLS, validated in CI) to a real server ([steps](docs/operations.md))
 - [x] **M6** – Admin login and pages, Discord, metrics, dashboard and alert rules
 - [x] **M7** – Load testing, tested failure modes, data retention, zero-downtime migrations, self-SLOs
 - [ ] **Later** – Multi-tenancy
