@@ -26,7 +26,7 @@
 	<properties>
 		<java.version>21</java.version>
 		<spring-modulith.version>2.2.0</spring-modulith.version>
-		<wiremock.version>3.13.2</wiremock.version>
+		<wiremock.version>3.13.3</wiremock.version>
 		<embedded-postgres.version>2.2.3</embedded-postgres.version>
 		<!-- Same major version as compose.yaml, the local overlay and the production cluster. -->
 		<embedded-postgres-binaries.version>18.7.0</embedded-postgres-binaries.version>
