@@ -29,7 +29,7 @@
 		<wiremock.version>3.13.2</wiremock.version>
 		<embedded-postgres.version>2.2.3</embedded-postgres.version>
 		<!-- Same major version as compose.yaml, the local overlay and the production cluster. -->
-		<embedded-postgres-binaries.version>18.7.0</embedded-postgres-binaries.version>
+		<embedded-postgres-binaries.version>19.0.0</embedded-postgres-binaries.version>
 
 		<!-- Container image (Jib). CI overrides image.revision with the commit SHA. -->
 		<jib-maven-plugin.version>3.5.4</jib-maven-plugin.version>
